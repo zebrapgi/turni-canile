@@ -38,13 +38,14 @@ except Exception as e:
     st.error(f"Errore di connessione a Firebase: {e}")
     st.stop()
 
+
 # --- FUNZIONI DI GESTIONE DATABASE FIRESTORE CON CACHE OTTIMIZZATA ---
 @st.cache_data(ttl=600)
 def carica_da_firestore_cached(collezione_nome):
     try:
         docs = list(db.collection(collezione_nome).stream())
         data = {doc.id: doc.to_dict() for doc in docs}
-        
+
         if collezione_nome == "cani":
             if "lista" in data:
                 return data["lista"].get("elementi", [])
@@ -57,20 +58,27 @@ def carica_da_firestore_cached(collezione_nome):
             return []
         elif collezione_nome == "volontari_permessi":
             return data if data else {}
-        elif collezione_nome == "lpu_data" or collezione_nome == "cani_archivio" or collezione_nome == "note_turni":
+        elif collezione_nome in (
+            "lpu_data",
+            "cani_archivio",
+            "note_turni",
+            "pianificazione_educatrice",
+        ):
             return data if data else {}
         elif collezione_nome == "turni" or collezione_nome == "turni_lpu":
             lista = [doc.to_dict() for doc in docs]
             return lista if lista else []
         return {}
-    except Exception as e:
+    except Exception:
         return None
+
 
 def carica_da_firestore_live(collezione_nome, default_val):
     res = carica_da_firestore_cached(collezione_nome)
     if res is None:
         return default_val
     return res
+
 
 def salva_su_firestore(collezione_nome, doc_id, data_dict):
     try:
@@ -81,6 +89,7 @@ def salva_su_firestore(collezione_nome, doc_id, data_dict):
         st.error(f"Errore di salvataggio su Firebase: {e}")
         return False
 
+
 def elimina_da_firestore(collezione_nome, doc_id):
     try:
         db.collection(collezione_nome).document(str(doc_id)).delete()
@@ -90,7 +99,8 @@ def elimina_da_firestore(collezione_nome, doc_id):
         st.error(f"Errore di eliminazione: {e}")
         return False
 
-# Inizializzazione sicura dello stato con Firebase
+
+# --- INIZIALIZZAZIONE SICURA DELLO STATO CON FIREBASE ---
 if "cani" not in st.session_state:
     try:
         cani_caricati = carica_da_firestore_live("cani", None)
@@ -98,12 +108,30 @@ if "cani" not in st.session_state:
             st.session_state.cani = cani_caricati
         else:
             default_cani = [
-                "Marley", "Diego", "Lucky", "Macchia", "Sami", "Bonnie", "Giada", "Nelson", "Amber"
+                "Marley",
+                "Diego",
+                "Lucky",
+                "Macchia",
+                "Sami",
+                "Bonnie",
+                "Giada",
+                "Nelson",
+                "Amber",
             ]
             st.session_state.cani = default_cani
             db.collection("cani").document("lista").set({"elementi": default_cani})
     except Exception:
-        st.session_state.cani = ["Marley", "Diego", "Lucky", "Macchia", "Sami", "Bonnie", "Giada", "Nelson", "Amber"]
+        st.session_state.cani = [
+            "Marley",
+            "Diego",
+            "Lucky",
+            "Macchia",
+            "Sami",
+            "Bonnie",
+            "Giada",
+            "Nelson",
+            "Amber",
+        ]
 
 if "cani_dettagli" not in st.session_state:
     st.session_state.cani_dettagli = carica_da_firestore_live("cani_dettagli", {})
@@ -115,7 +143,15 @@ if "volontari_db" not in st.session_state:
             st.session_state.volontari_db = volontari_caricati
         else:
             turni_temp = carica_da_firestore_live("turni", [])
-            nomi_iniziali = sorted(list(set(t.get("volontario", "").strip() for t in turni_temp if t.get("volontario"))))
+            nomi_iniziali = sorted(
+                list(
+                    set(
+                        t.get("volontario", "").strip()
+                        for t in turni_temp
+                        if t.get("volontario")
+                    )
+                )
+            )
             st.session_state.volontari_db = nomi_iniziali
             db.collection("volontari").document("lista").set({"elementi": nomi_iniziali})
     except Exception:
@@ -125,9 +161,18 @@ if "volontari_permessi" not in st.session_state:
     permessi_caricati = carica_da_firestore_live("volontari_permessi", {})
     if not permessi_caricati:
         permessi_caricati = {
-            "ALEX MATTEO CIRSTEA": {"cani_chiusi_abilitati": [], "cani_gruppo_dedicato_abilitati": []},
-            "Babi": {"cani_chiusi_abilitati": [], "cani_gruppo_dedicato_abilitati": []},
-            "Laura C": {"cani_chiusi_abilitati": [], "cani_gruppo_dedicato_abilitati": []},
+            "ALEX MATTEO CIRSTEA": {
+                "cani_chiusi_abilitati": [],
+                "cani_gruppo_dedicato_abilitati": [],
+            },
+            "Babi": {
+                "cani_chiusi_abilitati": [],
+                "cani_gruppo_dedicato_abilitati": [],
+            },
+            "Laura C": {
+                "cani_chiusi_abilitati": [],
+                "cani_gruppo_dedicato_abilitati": [],
+            },
         }
     st.session_state.volontari_permessi = permessi_caricati
 
@@ -147,10 +192,20 @@ if "note_turni_db" not in st.session_state:
     res_note = carica_da_firestore_live("note_turni", {})
     st.session_state.note_turni_db = res_note if isinstance(res_note, dict) else {}
 
+if "pianificazione_educatrice" not in st.session_state:
+    res_pian = carica_da_firestore_live("pianificazione_educatrice", {})
+    st.session_state.pianificazione_educatrice = (
+        res_pian if isinstance(res_pian, dict) else {}
+    )
+
 if "is_admin" not in st.session_state:
     st.session_state.is_admin = False
 
-# --- FUNZIONE DI SUPPORTO PER RECUPERO PERMESSI ROBUSTO (CASE-INSENSITIVE) ---
+if "is_educatrice" not in st.session_state:
+    st.session_state.is_educatrice = False
+
+
+# --- FUNZIONI DI SUPPORTO PER PERMESSI E VALIDAZIONI ---
 def ottieni_permessi_volontario(volontario):
     if not volontario:
         return {}
@@ -160,64 +215,116 @@ def ottieni_permessi_volontario(volontario):
             return v
     return {}
 
-# --- FUNZIONE DI VALIDAZIONE IN POSITIVO (ABILITAZIONI) ---
+
+def volontario_abilitato_a_cane(volontario, nome_cane, dettagli_cane):
+    if not volontario:
+        return False
+    is_chiuso = dettagli_cane.get("cane_chiuso", False)
+    is_gruppo = dettagli_cane.get("gruppo_dedicato", False)
+    if not is_chiuso and not is_gruppo:
+        return True
+
+    permessi = ottieni_permessi_volontario(volontario)
+    cani_chiusi_ab = [
+        c.strip().lower() for c in permessi.get("cani_chiusi_abilitati", [])
+    ]
+    cani_gruppo_ab = [
+        c.strip().lower() for c in permessi.get("cani_gruppo_dedicato_abilitati", [])
+    ]
+    cane_low = nome_cane.strip().lower()
+
+    if is_chiuso and cane_low in cani_chiusi_ab:
+        return True
+    if is_gruppo and cane_low in cani_gruppo_ab:
+        return True
+    return False
+
+
 def valida_e_salva_turno(volontario_selezionato, cani_selezionati):
     permessi_vol = ottieni_permessi_volontario(volontario_selezionato)
-    cani_chiusi_abilitati = [c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])]
-    cani_gruppo_dedicato_abilitati = [c.strip().lower() for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])]
-    
+    cani_chiusi_abilitati = [
+        c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])
+    ]
+    cani_gruppo_dedicato_abilitati = [
+        c.strip().lower()
+        for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])
+    ]
+
     cani_non_abilitati_chiusi = []
     cani_non_abilitati_gruppo = []
-    
+
     for cane in cani_selezionati:
         dettagli_cane = st.session_state.cani_dettagli.get(cane, {})
         is_cane_chiuso = dettagli_cane.get("cane_chiuso", False)
         is_gruppo_dedicato = dettagli_cane.get("gruppo_dedicato", False)
         cane_lower = cane.strip().lower()
-        
+
         if is_cane_chiuso and cane_lower not in cani_chiusi_abilitati:
             cani_non_abilitati_chiusi.append(cane)
-            
+
         if is_gruppo_dedicato and cane_lower not in cani_gruppo_dedicato_abilitati:
             cani_non_abilitati_gruppo.append(cane)
-            
+
     errori_totali = []
     if cani_non_abilitati_chiusi:
         elenco_chiusi = ", ".join(cani_non_abilitati_chiusi)
-        errori_totali.append(f"non risulti abilitato alla gestione dei cani chiusi: `{elenco_chiusi}`")
-        
+        errori_totali.append(
+            f"non risulti abilitato alla gestione dei cani chiusi: `{elenco_chiusi}`"
+        )
+
     if cani_non_abilitati_gruppo:
         elenco_gruppo = ", ".join(cani_non_abilitati_gruppo)
-        errori_totali.append(f"non risulti abilitato per i cani con gruppo dedicato: `{elenco_gruppo}`")
-        
+        errori_totali.append(
+            f"non risulti abilitato per i cani con gruppo dedicato: `{elenco_gruppo}`"
+        )
+
     if errori_totali:
-        messaggio_finale = "⚠️ " + " e ".join(errori_totali) + ". Seleziona solo i cani per cui possiedi l'abilitazione."
+        messaggio_finale = (
+            "⚠️ "
+            + " e ".join(errori_totali)
+            + ". Seleziona solo i cani per cui possiedi l'abilitazione."
+        )
         st.toast(messaggio_finale, icon="🚨")
         st.error(messaggio_finale)
         return False
-            
+
     return True
 
-# --- FUNZIONE VALIDAZIONE COERENZA ORARIA (INIZIO E FINE RISPETTO ALLA FASCIA) ---
+
 def valida_coerenza_orario(fascia_scelta, ora_in, ora_out=None, senza_fine_flag=False):
     if not senza_fine_flag and ora_out is not None:
         if ora_out <= ora_in:
-            return False, "❌ **Errore orario:** L'orario di fine deve essere successivo all'orario di inizio."
+            return (
+                False,
+                "❌ **Errore orario:** L'orario di fine deve essere successivo all'orario di inizio.",
+            )
 
     if fascia_scelta == "Mattina":
         if ora_in >= time(13, 0):
-            return False, "❌ **Errore di coerenza:** Hai scelto la fascia **Mattina**, ma l'orario di inizio è pomeridiano (dalle 13:00 in poi)."
+            return (
+                False,
+                "❌ **Errore di coerenza:** Hai scelto la fascia **Mattina**, ma l'orario di inizio è pomeridiano (dalle 13:00 in poi).",
+            )
         if not senza_fine_flag and ora_out is not None and ora_out > time(14, 0):
-            return False, "❌ **Errore di coerenza:** Hai scelto la fascia **Mattina**, ma l'orario di fine supera le 14:00. Se copri anche il pomeriggio, usa la spunta 'Proseguo anche al pomeriggio' o registra due turni."
+            return (
+                False,
+                "❌ **Errore di coerenza:** Hai scelto la fascia **Mattina**, ma l'orario di fine supera le 14:00. Se copri anche il pomeriggio, usa la spunta 'Proseguo anche al pomeriggio' o registra due turni.",
+            )
     elif fascia_scelta == "Pomeriggio":
         if ora_in < time(12, 0):
-            return False, "❌ **Errore di coerenza:** Hai scelto la fascia **Pomeriggio**, ma l'orario di inizio è mattutino (prima delle 12:00)."
+            return (
+                False,
+                "❌ **Errore di coerenza:** Hai scelto la fascia **Pomeriggio**, ma l'orario di inizio è mattutino (prima delle 12:00).",
+            )
         if not senza_fine_flag and ora_out is not None and ora_out <= time(13, 0):
-            return False, "❌ **Errore di coerenza:** Hai scelto la fascia **Pomeriggio**, ma l'orario di fine è entro le 13:00."
+            return (
+                False,
+                "❌ **Errore di coerenza:** Hai scelto la fascia **Pomeriggio**, ma l'orario di fine è entro le 13:00.",
+            )
 
     return True, ""
 
-# --- PARSING ORARIO SALVATO PER POPOLARE LA MODIFICA ---
+
 def estrai_orari_da_stringa(orario_str, fascia_fallback="Mattina"):
     def_in = time(8, 30) if fascia_fallback == "Mattina" else time(14, 30)
     def_out = time(12, 0) if fascia_fallback == "Mattina" else time(18, 0)
@@ -241,7 +348,7 @@ def estrai_orari_da_stringa(orario_str, fascia_fallback="Mattina"):
             return def_in, def_out, False
     return def_in, def_out, False
 
-# --- FORMATTAZIONE ORARIO E BADGE TURNO CONTINUATO ---
+
 def formatta_orario_mostra(turno_dict):
     orario_raw = str(turno_dict.get("orario", "")).strip()
     tipo_cont = turno_dict.get("continuato_ruolo", "")
@@ -253,11 +360,23 @@ def formatta_orario_mostra(turno_dict):
 
     return orario_raw
 
+
 def formatta_badge_continuato(turno_dict):
     tipo_cont = turno_dict.get("continuato_ruolo", "")
     if tipo_cont in ("mattina_prosegue", "pomeriggio_collegato"):
         return " `🔄 continuato`"
     return ""
+
+
+def chiave_ordinamento_turno_panoramica(turno_dict):
+    t_id = str(turno_dict.get("id", ""))
+    vol = str(turno_dict.get("volontario", ""))
+    is_lpu = 1 if (t_id.startswith("lpu_") or "(LPU)" in vol) else 0
+    t_in, _, _ = estrai_orari_da_stringa(
+        turno_dict.get("orario", ""), turno_dict.get("fascia", "Mattina")
+    )
+    return (is_lpu, t_in, vol.lower())
+
 
 # --- GESTIONE ORARIO ITALIANO ESATTO ---
 tz_italia = pytz.timezone("Europe/Rome")
@@ -270,6 +389,7 @@ is_weekend_reale = (giorno_settimana > 4) or (
 )
 is_weekend_o_venerdi_sera = is_weekend_reale
 
+
 # --- FUNZIONE CALCOLO ETA AUTOMATICO (CON MESI) ---
 def calcola_eta(data_nascita_str):
     if not data_nascita_str or data_nascita_str == "N/D":
@@ -277,17 +397,17 @@ def calcola_eta(data_nascita_str):
     try:
         data_nascita = datetime.strptime(data_nascita_str, "%d/%m/%Y").date()
         oggi = datetime.now(tz_italia).date()
-        
+
         anni = oggi.year - data_nascita.year
         mesi = oggi.month - data_nascita.month
         giorni = oggi.day - data_nascita.day
-        
+
         if giorni < 0:
             mesi -= 1
         if mesi < 0:
             anni -= 1
             mesi += 12
-            
+
         if anni == 0 and mesi == 0:
             return "Cucciolo (meno di un mese)"
         elif anni == 0:
@@ -299,10 +419,11 @@ def calcola_eta(data_nascita_str):
     except Exception:
         return "N/D"
 
-# --- FUNZIONE GESTIONE INTERVALLI E CHIAVI SETTIMANA (STABILE) ---
+
+# --- FUNZIONE GESTIONE INTERVALLI E CHIAVI SETTIMANA ---
 def get_info_settimane():
     oggi = datetime.now(tz_italia)
-    giorni_da_lunedi = oggi.weekday()  # 0=Lunedì, 6=Domenica
+    giorni_da_lunedi = oggi.weekday()
     lunedi_corrente = oggi - timedelta(days=giorni_da_lunedi)
     lunedi_corrente = lunedi_corrente.replace(hour=0, minute=0, second=0, microsecond=0)
     domenica_corrente = lunedi_corrente + timedelta(days=6)
@@ -311,10 +432,10 @@ def get_info_settimane():
     domenica_prossima = domenica_corrente + timedelta(days=7)
 
     fmt = "%d/%m/%Y"
-    
+
     anno_corr, num_sett_corr, _ = lunedi_corrente.isocalendar()
     chiave_corr = f"{anno_corr}-W{num_sett_corr:02d}"
-    
+
     anno_pros, num_sett_pros, _ = lunedi_prossimo.isocalendar()
     chiave_pros = f"{anno_pros}-W{num_sett_pros:02d}"
 
@@ -331,8 +452,9 @@ def get_info_settimane():
         "lunedi_corrente": lunedi_corrente,
         "domenica_corrente": domenica_corrente,
         "lunedi_prossimo": lunedi_prossimo,
-        "domenica_prossima": domenica_prossima
+        "domenica_prossima": domenica_prossima,
     }
+
 
 info_sett = get_info_settimane()
 label_corr = info_sett["label_corr"]
@@ -340,47 +462,47 @@ label_pros = info_sett["label_pros"]
 chiave_corr = info_sett["chiave_corr"]
 chiave_pros = info_sett["chiave_pros"]
 
+
 def carica_turni_normalizzati():
     turni_grezzi = carica_da_firestore_live("turni", [])
     turni_normalizzati = []
-    
+
     fmt = "%d/%m/%Y"
-    
+
     for t in turni_grezzi:
         s_chiave = t.get("settimana_chiave", "")
-        
+
         if not s_chiave:
             s_label = t.get("settimana", "")
             if "Prossima Settimana" in s_label:
                 t["settimana_chiave"] = chiave_pros
             else:
                 t["settimana_chiave"] = chiave_corr
-        
+
         chiave_corrente_turno = t.get("settimana_chiave")
         try:
             anno_str, sett_str = chiave_corrente_turno.split("-W")
             anno = int(anno_str)
             settimana = int(sett_str)
-            lunedi_rif = datetime.fromisocalendar(anno, settimana, 1).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=tz_italia)
+            lunedi_rif = datetime.fromisocalendar(anno, settimana, 1).replace(
+                hour=0, minute=0, second=0, microsecond=0, tzinfo=tz_italia
+            )
             domenica_rif = lunedi_rif + timedelta(days=6)
-            
-            t["settimana"] = f"Settimana dal {lunedi_rif.strftime(fmt)} al {domenica_rif.strftime(fmt)}"
+
+            t["settimana"] = (
+                f"Settimana dal {lunedi_rif.strftime(fmt)} al {domenica_rif.strftime(fmt)}"
+            )
         except Exception:
             pass
-            
+
         turni_normalizzati.append(t)
     return turni_normalizzati
 
+
 # --- AGGIORNAMENTO AUTOMATICO TURNI ESISTENTI PER NUOVO CANE ---
-def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lista_cani_precedente):
-    """
-    Aggiunge automaticamente il nuovo cane ai turni futuri (da data_entrata in poi)
-    solo se:
-    1) Il turno non è LPU e ha già almeno un cane selezionato;
-    2) Il volontario risulta abilitato per il nuovo cane (in caso di cane chiuso o gruppo dedicato);
-    3) Il volontario NON aveva volutamente deselezionato altri cani a cui era abilitato al momento
-       della registrazione del turno (ovvero aveva selezionato tutti i cani per lui abilitati).
-    """
+def propaga_nuovo_cane_ai_turni_futuri(
+    nome_nuovo_cane, dettagli_nuovo_cane, lista_cani_precedente
+):
     try:
         data_entrata_str = dettagli_nuovo_cane.get("data_entrata", "")
         data_entrata_date = datetime.strptime(data_entrata_str, "%d/%m/%Y").date()
@@ -391,7 +513,15 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
     is_gruppo_nuovo = dettagli_nuovo_cane.get("gruppo_dedicato", False)
     nuovo_cane_lower = nome_nuovo_cane.strip().lower()
 
-    giorni_lista = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    giorni_lista = [
+        "Lunedì",
+        "Martedì",
+        "Mercoledì",
+        "Giovedì",
+        "Venerdì",
+        "Sabato",
+        "Domenica",
+    ]
     turni_esistenti = carica_turni_normalizzati()
     turni_aggiornati_count = 0
 
@@ -408,7 +538,9 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
 
         try:
             anno_str, sett_str = s_chiave.split("-W")
-            lunedi_rif = datetime.fromisocalendar(int(anno_str), int(sett_str), 1).date()
+            lunedi_rif = datetime.fromisocalendar(
+                int(anno_str), int(sett_str), 1
+            ).date()
             idx_giorno = giorni_lista.index(t.get("giorno", ""))
             data_turno = lunedi_rif + timedelta(days=idx_giorno)
         except Exception:
@@ -422,8 +554,13 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
             continue
 
         permessi_vol = ottieni_permessi_volontario(vol_nome)
-        cani_chiusi_ab = [c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])]
-        cani_gruppo_ab = [c.strip().lower() for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])]
+        cani_chiusi_ab = [
+            c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])
+        ]
+        cani_gruppo_ab = [
+            c.strip().lower()
+            for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])
+        ]
 
         if is_chiuso_nuovo and nuovo_cane_lower not in cani_chiusi_ab:
             continue
@@ -434,7 +571,9 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
         for c_old in lista_cani_precedente:
             det_old = st.session_state.cani_dettagli.get(c_old, {})
             try:
-                d_ent_old = datetime.strptime(det_old.get("data_entrata", "01/01/2000"), "%d/%m/%Y").date()
+                d_ent_old = datetime.strptime(
+                    det_old.get("data_entrata", "01/01/2000"), "%d/%m/%Y"
+                ).date()
             except Exception:
                 d_ent_old = datetime(2000, 1, 1).date()
 
@@ -466,13 +605,17 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
 
     return turni_aggiornati_count
 
+
 def sincronizza_tutti_i_cani_ai_turni_futuri():
-    """
-    Allinea retroattivamente tutti i cani già presenti in st.session_state.cani
-    ai turni futuri (da data_entrata del singolo cane in poi), mantenendo il
-    rispetto delle abilitazioni.
-    """
-    giorni_lista = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    giorni_lista = [
+        "Lunedì",
+        "Martedì",
+        "Mercoledì",
+        "Giovedì",
+        "Venerdì",
+        "Sabato",
+        "Domenica",
+    ]
     turni_esistenti = carica_turni_normalizzati()
     turni_aggiornati_count = 0
 
@@ -489,7 +632,9 @@ def sincronizza_tutti_i_cani_ai_turni_futuri():
 
         try:
             anno_str, sett_str = s_chiave.split("-W")
-            lunedi_rif = datetime.fromisocalendar(int(anno_str), int(sett_str), 1).date()
+            lunedi_rif = datetime.fromisocalendar(
+                int(anno_str), int(sett_str), 1
+            ).date()
             idx_giorno = giorni_lista.index(t.get("giorno", ""))
             data_turno = lunedi_rif + timedelta(days=idx_giorno)
         except Exception:
@@ -500,8 +645,13 @@ def sincronizza_tutti_i_cani_ai_turni_futuri():
             continue
 
         permessi_vol = ottieni_permessi_volontario(vol_nome)
-        cani_chiusi_ab = [c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])]
-        cani_gruppo_ab = [c.strip().lower() for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])]
+        cani_chiusi_ab = [
+            c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])
+        ]
+        cani_gruppo_ab = [
+            c.strip().lower()
+            for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])
+        ]
 
         cani_da_aggiungere = []
         for cane in st.session_state.cani:
@@ -510,7 +660,9 @@ def sincronizza_tutti_i_cani_ai_turni_futuri():
 
             det_c = st.session_state.cani_dettagli.get(cane, {})
             try:
-                d_ent_c = datetime.strptime(det_c.get("data_entrata", "01/01/2000"), "%d/%m/%Y").date()
+                d_ent_c = datetime.strptime(
+                    det_c.get("data_entrata", "01/01/2000"), "%d/%m/%Y"
+                ).date()
             except Exception:
                 d_ent_c = datetime(2000, 1, 1).date()
 
@@ -540,13 +692,14 @@ def sincronizza_tutti_i_cani_ai_turni_futuri():
 
     return turni_aggiornati_count
 
+
 # --- BARRA LATERALE (SIDEBAR) ---
 with st.sidebar:
     if os.path.exists("icona.jpg"):
         st.image("icona.jpg", width=80)
-    
+
     st.title("🐾 Menu Rapido")
-    
+
     if st.button("🔄 Aggiorna Dati da Firebase"):
         st.cache_data.clear()
         st.success("Dati aggiornati!")
@@ -554,14 +707,31 @@ with st.sidebar:
 
     with st.expander("🔍 Cerca i miei turni", expanded=False):
         turni_esistenti_side = carica_turni_normalizzati()
-        nomi_side = sorted(list(set(t.get("volontario", "").strip() for t in turni_esistenti_side if t.get("volontario"))))
-        
+        nomi_side = sorted(
+            list(
+                set(
+                    t.get("volontario", "").strip()
+                    for t in turni_esistenti_side
+                    if t.get("volontario")
+                )
+            )
+        )
+
         if not nomi_side:
             st.info("Nessun turno registrato nel sistema.")
         else:
-            nome_cercato_side = st.selectbox("Seleziona il tuo nome:", nomi_side, key="selettore_miei_turni_sidebar")
-            turni_pers_side = [t for t in turni_esistenti_side if t.get("volontario", "").strip().lower() == nome_cercato_side.lower()]
-            
+            nome_cercato_side = st.selectbox(
+                "Seleziona il tuo nome:",
+                nomi_side,
+                key="selettore_miei_turni_sidebar",
+            )
+            turni_pers_side = [
+                t
+                for t in turni_esistenti_side
+                if t.get("volontario", "").strip().lower()
+                == nome_cercato_side.lower()
+            ]
+
             if not turni_pers_side:
                 st.write("Nessun turno trovato.")
             else:
@@ -571,24 +741,37 @@ with st.sidebar:
                         dettaglio_str = f"🐾 [{cani_str}]"
                     else:
                         dettaglio_str = "🧹 *Pulizie / LPU*"
-                    
+
                     s_key = tp.get("settimana_chiave", tp.get("settimana"))
                     s_label = info_sett.get(s_key, tp.get("settimana"))
                     badge_cont = " (Continuato)" if tp.get("continuato_ruolo") else ""
                     orario_mostra_side = formatta_orario_mostra(tp)
-                    
-                    st.markdown(f"• **{s_label}**<br>📅 {tp.get('giorno')} ({tp.get('fascia')}{badge_cont})<br>⏰ {orario_mostra_side}<br>{dettaglio_str}", unsafe_allow_html=True)
+
+                    st.markdown(
+                        f"• **{s_label}**<br>📅 {tp.get('giorno')} ({tp.get('fascia')}{badge_cont})<br>⏰ {orario_mostra_side}<br>{dettaglio_str}",
+                        unsafe_allow_html=True,
+                    )
                     st.markdown("---")
 
     st.markdown("---")
 
     with st.expander("🎛️ Filtra Panoramica", expanded=False):
         tutti_i_cani_presenti = sorted(list(st.session_state.cani))
-        filtro_cane = st.selectbox("Filtra per cane:", ["Tutti i cani"] + tutti_i_cani_presenti, key="filtro_cane_side")
-        
+        filtro_cane = st.selectbox(
+            "Filtra per cane:",
+            ["Tutti i cani"] + tutti_i_cani_presenti,
+            key="filtro_cane_side",
+        )
+
         turni_temp = carica_turni_normalizzati()
-        tutti_i_volontari = sorted(list(set(t.get("volontario") for t in turni_temp if t.get("volontario"))))
-        filtro_volontario = st.selectbox("Filtra per volontario:", ["Tutti i volontari"] + tutti_i_volontari, key="filtro_vol_side")
+        tutti_i_volontari = sorted(
+            list(set(t.get("volontario") for t in turni_temp if t.get("volontario")))
+        )
+        filtro_volontario = st.selectbox(
+            "Filtra per volontario:",
+            ["Tutti i volontari"] + tutti_i_volontari,
+            key="filtro_vol_side",
+        )
 
     st.markdown("---")
 
@@ -628,46 +811,65 @@ with st.sidebar:
                 st.session_state.is_admin = False
                 st.rerun()
 
+
 # --- INTESTAZIONE PRINCIPALE PULITA ---
 st.title("🐾 Turni Canile")
 
 with st.container():
     turni_notifiche = carica_turni_normalizzati()
-    
-    giorni_map_ita = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
-    giorno_oggi_str = giorni_map_ita[adesso.weekday()]
-    
-    turni_oggi = [
-        t for t in turni_notifiche 
-        if t.get("giorno") == giorno_oggi_str and t.get("settimana_chiave", t.get("settimana")) == chiave_corr
+
+    giorni_map_ita = [
+        "Lunedì",
+        "Martedì",
+        "Mercoledì",
+        "Giovedì",
+        "Venerdì",
+        "Sabato",
+        "Domenica",
     ]
-    
+    giorno_oggi_str = giorni_map_ita[adesso.weekday()]
+
+    turni_oggi = [
+        t
+        for t in turni_notifiche
+        if t.get("giorno") == giorno_oggi_str
+        and t.get("settimana_chiave", t.get("settimana")) == chiave_corr
+    ]
+
     cani_coperti_oggi = set()
     for t in turni_oggi:
         for c in t.get("cani_fatti", []):
             cani_coperti_oggi.add(c)
-            
+
     cani_scoperti_oggi = []
     data_oggi_date = adesso.date()
     for c in st.session_state.cani:
         if c not in cani_coperti_oggi:
-            d_entrata_str = st.session_state.cani_dettagli.get(c, {}).get("data_entrata", "01/01/2000")
+            d_entrata_str = st.session_state.cani_dettagli.get(c, {}).get(
+                "data_entrata", "01/01/2000"
+            )
             try:
                 d_ent_date = datetime.strptime(d_entrata_str, "%d/%m/%Y").date()
-            except:
+            except Exception:
                 d_ent_date = datetime(2000, 1, 1).date()
             if d_ent_date <= data_oggi_date:
                 cani_scoperti_oggi.append(c)
 
     if len(turni_oggi) > 0 and cani_scoperti_oggi:
-        with st.expander("🔔 Avviso del Giorno (Clicca per chiudere/aprire)", expanded=True):
-            st.warning(f"⚠️ **Attenzione ({giorno_oggi_str}):** Ci sono cani senza volontari assegnati oggi: `{', '.join(cani_scoperti_oggi)}`")
+        with st.expander(
+            "🔔 Avviso del Giorno (Clicca per chiudere/aprire)", expanded=True
+        ):
+            st.warning(
+                f"⚠️ **Attenzione ({giorno_oggi_str}):** Ci sono cani senza volontari assegnati oggi: `{', '.join(cani_scoperti_oggi)}`"
+            )
+
 
 # --- MENU PRINCIPALE (DINAMICO PER ADMIN / VOLONTARI) ---
 if st.session_state.is_admin:
     opzioni_menu = [
         "📅 Inserisci",
         "👀 Panoramica",
+        "🎓 Cani Chiusi / Gruppo",
         "🐶 Cani",
         "📊 Statistiche",
         "📚 Archivio",
@@ -677,8 +879,16 @@ if st.session_state.is_admin:
     ]
     menu = st.pills("Seleziona sezione:", opzioni_menu, default=opzioni_menu[0])
 else:
-    opzioni_principali = ["📅 Inserisci", "👀 Panoramica", "🐶 Cani", "📁 Altro"]
-    menu_principale = st.pills("Seleziona sezione:", opzioni_principali, default="📅 Inserisci")
+    opzioni_principali = [
+        "📅 Inserisci",
+        "👀 Panoramica",
+        "🎓 Cani Chiusi / Gruppo",
+        "🐶 Cani",
+        "📁 Altro",
+    ]
+    menu_principale = st.pills(
+        "Seleziona sezione:", opzioni_principali, default="📅 Inserisci"
+    )
 
     if menu_principale == "📁 Altro":
         sub_opzioni = [
@@ -686,7 +896,11 @@ else:
             "📚 Archivio Settimane",
             "🏡 Archivio Cani Adottati",
         ]
-        menu = st.selectbox("Seleziona una voce dall'archivio / gestione:", sub_opzioni, key="sottomenu_altro")
+        menu = st.selectbox(
+            "Seleziona una voce dall'archivio / gestione:",
+            sub_opzioni,
+            key="sottomenu_altro",
+        )
     else:
         menu = menu_principale
 
@@ -699,9 +913,14 @@ if is_weekend_o_venerdi_sera:
         " turni per la settimana che sta per arrivare."
     )
 
+
 def get_lista_volontari():
     return sorted(list(set(st.session_state.volontari_db)))
 
+
+# ==============================================================================
+# SEZIONE 1: INSERISCI TURNO
+# ==============================================================================
 if menu == "📅 Inserisci":
     st.header("Gestione Turni")
 
@@ -722,13 +941,23 @@ if menu == "📅 Inserisci":
     volontari_registrati = get_lista_volontari()
 
     st.markdown("### 👤 1. Il tuo Nome")
-    scelte_volontario = ["-- Seleziona il tuo nome --"] + volontari_registrati + ["➕ Altro / Nuovo volontario"]
-    
-    scelta_volontario_dropdown = st.selectbox("Seleziona o inserisci il tuo Nome e Cognome:", scelte_volontario, key="selettore_nome_principale")
-    
+    scelte_volontario = (
+        ["-- Seleziona il tuo nome --"]
+        + volontari_registrati
+        + ["➕ Altro / Nuovo volontario"]
+    )
+
+    scelta_volontario_dropdown = st.selectbox(
+        "Seleziona o inserisci il tuo Nome e Cognome:",
+        scelte_volontario,
+        key="selettore_nome_principale",
+    )
+
     volontario_finale = ""
     if scelta_volontario_dropdown == "➕ Altro / Nuovo volontario":
-        volontario_nuovo_input = st.text_input("Scrivi qui il tuo Nome e Cognome:", key="input_nuovo_volontario_libero")
+        volontario_nuovo_input = st.text_input(
+            "Scrivi qui il tuo Nome e Cognome:", key="input_nuovo_volontario_libero"
+        )
         volontario_finale = volontario_nuovo_input.strip()
     elif scelta_volontario_dropdown != "-- Seleziona il tuo nome --":
         volontario_finale = scelta_volontario_dropdown
@@ -739,7 +968,7 @@ if menu == "📅 Inserisci":
         "Modalità di inserimento:",
         ["Turno Singolo", "Inserimento Multiplo (Più giorni in un colpo)"],
         horizontal=True,
-        key="radio_modalita_inserimento"
+        key="radio_modalita_inserimento",
     )
 
     st.markdown("---")
@@ -750,15 +979,21 @@ if menu == "📅 Inserisci":
             giorno = st.selectbox(
                 "Giorno della settimana:",
                 [
-                    "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica",
+                    "Lunedì",
+                    "Martedì",
+                    "Mercoledì",
+                    "Giovedì",
+                    "Venerdì",
+                    "Sabato",
+                    "Domenica",
                 ],
-                key="giorno_form_dinamico"
+                key="giorno_form_dinamico",
             )
         with col_f2:
             fascia = st.selectbox(
-                "Fascia oraria:", 
-                ["Mattina", "Pomeriggio"], 
-                key="selettore_fascia_form"
+                "Fascia oraria:",
+                ["Mattina", "Pomeriggio"],
+                key="selettore_fascia_form",
             )
 
         if fascia == "Mattina":
@@ -782,18 +1017,22 @@ if menu == "📅 Inserisci":
                 prosegui_pome = st.checkbox(
                     "🔄 Proseguo anche al pomeriggio (orario continuato)",
                     value=False,
-                    key="chk_continuato_singolo"
+                    key="chk_continuato_singolo",
                 )
 
             col_ora1, col_ora2 = st.columns(2)
             with col_ora1:
-                ora_inizio = st.time_input("Da:", value=default_inizio, key=f"ora_inizio_dinamica_{fascia}")
+                ora_inizio = st.time_input(
+                    "Da:", value=default_inizio, key=f"ora_inizio_dinamica_{fascia}"
+                )
 
             if prosegui_pome:
                 senza_fine = True
                 ora_fine = None
                 with col_ora2:
-                    st.markdown("<br><i>Continua al pomeriggio</i>", unsafe_allow_html=True)
+                    st.markdown(
+                        "<br><i>Continua al pomeriggio</i>", unsafe_allow_html=True
+                    )
                 orario = f"Dalle {ora_inizio.strftime('%H:%M')}"
 
                 st.caption("A che ora finisci al pomeriggio?")
@@ -802,43 +1041,55 @@ if menu == "📅 Inserisci":
                     senza_fine_pome_cont = st.checkbox(
                         "Senza fine al pome",
                         value=False,
-                        key="chk_sf_pome_cont_singolo"
+                        key="chk_sf_pome_cont_singolo",
                     )
                 with col_fp2:
                     if not senza_fine_pome_cont:
                         ora_fine_pome_cont = st.time_input(
                             "Fine turno pome:",
                             value=time(18, 0),
-                            key="ora_fine_pome_cont_singolo"
+                            key="ora_fine_pome_cont_singolo",
                         )
                     else:
                         st.caption("Nessun limite")
             else:
-                senza_fine = st.checkbox("Senza orario di fine (da quest'ora in poi)", key="senza_fine_dinamico")
+                senza_fine = st.checkbox(
+                    "Senza orario di fine (da quest'ora in poi)",
+                    key="senza_fine_dinamico",
+                )
                 ora_fine = None
                 with col_ora2:
                     if not senza_fine:
-                        ora_fine = st.time_input("A:", value=default_fine, key=f"ora_fine_dinamica_{fascia}")
+                        ora_fine = st.time_input(
+                            "A:", value=default_fine, key=f"ora_fine_dinamica_{fascia}"
+                        )
                     else:
                         st.markdown("<br><i>Nessun limite</i>", unsafe_allow_html=True)
-                
+
                 if senza_fine:
                     orario = f"Dalle {ora_inizio.strftime('%H:%M')}"
                 else:
-                    orario = f"{ora_inizio.strftime('%H:%M')} - {ora_fine.strftime('%H:%M')}"
+                    orario = (
+                        f"{ora_inizio.strftime('%H:%M')} - {ora_fine.strftime('%H:%M')}"
+                    )
 
-        # --- CALCOLO DINAMICO ABILITAZIONI E PRESELEZIONE ROBUSTA ---
         permessi_vol_corrente = ottieni_permessi_volontario(volontario_finale)
-        cani_chiusi_abilitati = [c.strip().lower() for c in permessi_vol_corrente.get("cani_chiusi_abilitati", [])]
-        cani_gruppo_abilitati = [c.strip().lower() for c in permessi_vol_corrente.get("cani_gruppo_dedicato_abilitati", [])]
-        
+        cani_chiusi_abilitati = [
+            c.strip().lower()
+            for c in permessi_vol_corrente.get("cani_chiusi_abilitati", [])
+        ]
+        cani_gruppo_abilitati = [
+            c.strip().lower()
+            for c in permessi_vol_corrente.get("cani_gruppo_dedicato_abilitati", [])
+        ]
+
         cani_abilitati_utente = []
         for c in st.session_state.cani:
             dettagli_c = st.session_state.cani_dettagli.get(c, {})
             is_chiuso = dettagli_c.get("cane_chiuso", False)
             is_gruppo = dettagli_c.get("gruppo_dedicato", False)
             c_lower = c.strip().lower()
-            
+
             if not is_chiuso and not is_gruppo:
                 cani_abilitati_utente.append(c)
                 continue
@@ -849,45 +1100,59 @@ if menu == "📅 Inserisci":
                 cani_abilitati_utente.append(c)
                 continue
 
-        safe_vol_key = volontario_finale.replace(" ", "_").lower() if volontario_finale else "default"
+        safe_vol_key = (
+            volontario_finale.replace(" ", "_").lower()
+            if volontario_finale
+            else "default"
+        )
         pill_key_singolo = f"pills_cani_abilitati_{safe_vol_key}"
 
         cani_fatti = st.pills(
-            "✅ Cani (i tuoi abilitati sono già preselezionati):", 
+            "✅ Cani (i tuoi abilitati sono già preselezionati):",
             options=st.session_state.cani,
             default=cani_abilitati_utente,
             selection_mode="multi",
-            key=pill_key_singolo
+            key=pill_key_singolo,
         )
 
-        # --- CONTROLLO IN TEMPO REALE ABILITAZIONI ---
         cani_non_autorizzati_selezionati = []
         for c in cani_fatti:
             dettagli_c = st.session_state.cani_dettagli.get(c, {})
             c_lower = c.strip().lower()
             if dettagli_c.get("cane_chiuso", False) and c_lower not in cani_chiusi_abilitati:
                 cani_non_autorizzati_selezionati.append(c)
-            elif dettagli_c.get("gruppo_dedicato", False) and c_lower not in cani_gruppo_abilitati:
+            elif (
+                dettagli_c.get("gruppo_dedicato", False)
+                and c_lower not in cani_gruppo_abilitati
+            ):
                 cani_non_autorizzati_selezionati.append(c)
 
         if cani_non_autorizzati_selezionati:
-            st.error(f"🚨 **ATTENZIONE:** Hai selezionato `{', '.join(cani_non_autorizzati_selezionati)}`, ma **non possiedi l'abilitazione** per gestirlo/i! Il sistema bloccherà la registrazione.")
+            st.error(
+                f"🚨 **ATTENZIONE:** Hai selezionato `{', '.join(cani_non_autorizzati_selezionati)}`, ma **non possiedi l'abilitazione** per gestirlo/i! Il sistema bloccherà la registrazione."
+            )
 
         st.markdown("### 💬 3. Nota o Avviso Personale (Opzionale)")
         nota_personale_input = st.text_area(
             "Se vuoi avvisare di qualcosa per questo turno (es. arrivo in ritardo, esigenze particolari):",
             placeholder="Scrivi qui eventuali note...",
-            key="input_nota_personale_form"
+            key="input_nota_personale_form",
         )
 
         submit_button = st.button(label="Registra Turno 🚀", key="btn_submit_turno")
 
         if submit_button:
-            orario_valido, msg_orario = valida_coerenza_orario(fascia, ora_inizio, ora_fine, senza_fine)
+            orario_valido, msg_orario = valida_coerenza_orario(
+                fascia, ora_inizio, ora_fine, senza_fine
+            )
             if not orario_valido:
                 st.toast(msg_orario, icon="🚨")
                 st.error(msg_orario)
-            elif prosegui_pome and not senza_fine_pome_cont and ora_fine_pome_cont <= time(14, 30):
+            elif (
+                prosegui_pome
+                and not senza_fine_pome_cont
+                and ora_fine_pome_cont <= time(14, 30)
+            ):
                 msg_err_p = "❌ **Errore orario pomeriggio:** L'orario di fine del pomeriggio deve essere successivo alle 14:30."
                 st.toast(msg_err_p, icon="🚨")
                 st.error(msg_err_p)
@@ -905,27 +1170,33 @@ if menu == "📅 Inserisci":
                 else:
                     if volontario_finale not in st.session_state.volontari_db:
                         st.session_state.volontari_db.append(volontario_finale)
-                        db.collection("volontari").document("lista").set({"elementi": st.session_state.volontari_db})
+                        db.collection("volontari").document("lista").set(
+                            {"elementi": st.session_state.volontari_db}
+                        )
                         st.cache_data.clear()
 
                     lista_turni = carica_turni_normalizzati()
-                    
+
                     volontario_normalizzato = volontario_finale.strip().lower()
                     doppione_trovato = any(
-                        t.get("volontario", "").strip().lower() == volontario_normalizzato and
-                        t.get("settimana_chiave", t.get("settimana")) == settimana_scelta_chiave and
-                        t.get("giorno") == giorno and
-                        t.get("fascia") == fascia
+                        t.get("volontario", "").strip().lower()
+                        == volontario_normalizzato
+                        and t.get("settimana_chiave", t.get("settimana"))
+                        == settimana_scelta_chiave
+                        and t.get("giorno") == giorno
+                        and t.get("fascia") == fascia
                         for t in lista_turni
                     )
 
                     doppione_pome_cont = False
                     if prosegui_pome:
                         doppione_pome_cont = any(
-                            t.get("volontario", "").strip().lower() == volontario_normalizzato and
-                            t.get("settimana_chiave", t.get("settimana")) == settimana_scelta_chiave and
-                            t.get("giorno") == giorno and
-                            t.get("fascia") == "Pomeriggio"
+                            t.get("volontario", "").strip().lower()
+                            == volontario_normalizzato
+                            and t.get("settimana_chiave", t.get("settimana"))
+                            == settimana_scelta_chiave
+                            and t.get("giorno") == giorno
+                            and t.get("fascia") == "Pomeriggio"
                             for t in lista_turni
                         )
 
@@ -962,7 +1233,11 @@ if menu == "📅 Inserisci":
 
                             if prosegui_pome:
                                 id_turno_pome = f"{base_ts}_pome"
-                                orario_pome_str = "Dalle 14:30" if senza_fine_pome_cont else f"14:30 - {ora_fine_pome_cont.strftime('%H:%M')}"
+                                orario_pome_str = (
+                                    "Dalle 14:30"
+                                    if senza_fine_pome_cont
+                                    else f"14:30 - {ora_fine_pome_cont.strftime('%H:%M')}"
+                                )
                                 nuovo_turno_pome = {
                                     "id": id_turno_pome,
                                     "settimana": settimana_scelta_label,
@@ -976,7 +1251,9 @@ if menu == "📅 Inserisci":
                                     "gruppo_continuato_id": gruppo_id,
                                     "continuato_ruolo": "pomeriggio_collegato",
                                 }
-                                db.collection("turni").document(id_turno_pome).set(nuovo_turno_pome)
+                                db.collection("turni").document(id_turno_pome).set(
+                                    nuovo_turno_pome
+                                )
 
                             st.cache_data.clear()
                             msg_ok = (
@@ -991,8 +1268,16 @@ if menu == "📅 Inserisci":
 
     else:
         st.markdown("### 📅 Seleziona i giorni della settimana")
-        tutti_i_giorni = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
-        
+        tutti_i_giorni = [
+            "Lunedì",
+            "Martedì",
+            "Mercoledì",
+            "Giovedì",
+            "Venerdì",
+            "Sabato",
+            "Domenica",
+        ]
+
         giorni_scelti_multiplo = []
         cols_giorni = st.columns(4)
         for idx_g, g_item in enumerate(tutti_i_giorni):
@@ -1003,9 +1288,9 @@ if menu == "📅 Inserisci":
         col_f1_m, col_f2_m = st.columns(2)
         with col_f1_m:
             fascia_multiplo = st.selectbox(
-                "Fascia oraria comune:", 
-                ["Mattina", "Pomeriggio"], 
-                key="selettore_fascia_multiplo"
+                "Fascia oraria comune:",
+                ["Mattina", "Pomeriggio"],
+                key="selettore_fascia_multiplo",
             )
 
         if fascia_multiplo == "Mattina":
@@ -1029,18 +1314,24 @@ if menu == "📅 Inserisci":
                 prosegui_pome_m = st.checkbox(
                     "🔄 Proseguo anche al pomeriggio (orario continuato)",
                     value=False,
-                    key="chk_continuato_multiplo"
+                    key="chk_continuato_multiplo",
                 )
 
             col_ora1_m, col_ora2_m = st.columns(2)
             with col_ora1_m:
-                ora_inizio_m = st.time_input("Da:", value=def_i_m, key=f"ora_inizio_multiplo_{fascia_multiplo}")
+                ora_inizio_m = st.time_input(
+                    "Da:",
+                    value=def_i_m,
+                    key=f"ora_inizio_multiplo_{fascia_multiplo}",
+                )
 
             if prosegui_pome_m:
                 senza_fine_m = True
                 ora_fine_m = None
                 with col_ora2_m:
-                    st.markdown("<br><i>Continua al pomeriggio</i>", unsafe_allow_html=True)
+                    st.markdown(
+                        "<br><i>Continua al pomeriggio</i>", unsafe_allow_html=True
+                    )
                 orario_multiplo = f"Dalle {ora_inizio_m.strftime('%H:%M')}"
 
                 st.caption("A che ora finisci al pomeriggio?")
@@ -1049,43 +1340,54 @@ if menu == "📅 Inserisci":
                     senza_fine_pome_cont_m = st.checkbox(
                         "Senza fine al pome",
                         value=False,
-                        key="chk_sf_pome_cont_multiplo"
+                        key="chk_sf_pome_cont_multiplo",
                     )
                 with col_fpm2:
                     if not senza_fine_pome_cont_m:
                         ora_fine_pome_cont_m = st.time_input(
                             "Fine turno pome:",
                             value=time(18, 0),
-                            key="ora_fine_pome_cont_multiplo"
+                            key="ora_fine_pome_cont_multiplo",
                         )
                     else:
                         st.caption("Nessun limite")
             else:
-                senza_fine_m = st.checkbox("Senza orario di fine", key="senza_fine_multiplo")
+                senza_fine_m = st.checkbox(
+                    "Senza orario di fine", key="senza_fine_multiplo"
+                )
                 ora_fine_m = None
                 with col_ora2_m:
                     if not senza_fine_m:
-                        ora_fine_m = st.time_input("A:", value=def_f_m, key=f"ora_fine_multiplo_{fascia_multiplo}")
+                        ora_fine_m = st.time_input(
+                            "A:",
+                            value=def_f_m,
+                            key=f"ora_fine_multiplo_{fascia_multiplo}",
+                        )
                     else:
                         st.markdown("<br><i>Nessun limite</i>", unsafe_allow_html=True)
-                
+
                 if senza_fine_m:
                     orario_multiplo = f"Dalle {ora_inizio_m.strftime('%H:%M')}"
                 else:
                     orario_multiplo = f"{ora_inizio_m.strftime('%H:%M')} - {ora_fine_m.strftime('%H:%M')}"
 
-        # --- PRESELEZIONE ABILITAZIONI PER MULTIPLO (ROBUSTA) ---
         permessi_vol_corrente = ottieni_permessi_volontario(volontario_finale)
-        cani_chiusi_abilitati = [c.strip().lower() for c in permessi_vol_corrente.get("cani_chiusi_abilitati", [])]
-        cani_gruppo_abilitati = [c.strip().lower() for c in permessi_vol_corrente.get("cani_gruppo_dedicato_abilitati", [])]
-        
+        cani_chiusi_abilitati = [
+            c.strip().lower()
+            for c in permessi_vol_corrente.get("cani_chiusi_abilitati", [])
+        ]
+        cani_gruppo_abilitati = [
+            c.strip().lower()
+            for c in permessi_vol_corrente.get("cani_gruppo_dedicato_abilitati", [])
+        ]
+
         cani_abilitati_utente_m = []
         for c in st.session_state.cani:
             dettagli_c = st.session_state.cani_dettagli.get(c, {})
             is_chiuso = dettagli_c.get("cane_chiuso", False)
             is_gruppo = dettagli_c.get("gruppo_dedicato", False)
             c_lower = c.strip().lower()
-            
+
             if not is_chiuso and not is_gruppo:
                 cani_abilitati_utente_m.append(c)
                 continue
@@ -1096,44 +1398,60 @@ if menu == "📅 Inserisci":
                 cani_abilitati_utente_m.append(c)
                 continue
 
-        safe_vol_key_m = volontario_finale.replace(" ", "_").lower() if volontario_finale else "default"
+        safe_vol_key_m = (
+            volontario_finale.replace(" ", "_").lower()
+            if volontario_finale
+            else "default"
+        )
         pill_key_multiplo = f"pills_cani_multiplo_{safe_vol_key_m}"
 
         cani_fatti_multiplo = st.pills(
-            "✅ Cani gestiti in questi turni:", 
+            "✅ Cani gestiti in questi turni:",
             options=st.session_state.cani,
             default=cani_abilitati_utente_m,
             selection_mode="multi",
-            key=pill_key_multiplo
+            key=pill_key_multiplo,
         )
 
-        # --- CONTROLLO IN TEMPO REALE ABILITAZIONI (MULTIPLO) ---
         cani_non_autorizzati_multiplo = []
         for c in cani_fatti_multiplo:
             dettagli_c = st.session_state.cani_dettagli.get(c, {})
             c_lower = c.strip().lower()
             if dettagli_c.get("cane_chiuso", False) and c_lower not in cani_chiusi_abilitati:
                 cani_non_autorizzati_multiplo.append(c)
-            elif dettagli_c.get("gruppo_dedicato", False) and c_lower not in cani_gruppo_abilitati:
+            elif (
+                dettagli_c.get("gruppo_dedicato", False)
+                and c_lower not in cani_gruppo_abilitati
+            ):
                 cani_non_autorizzati_multiplo.append(c)
 
         if cani_non_autorizzati_multiplo:
-            st.error(f"🚨 **ATTENZIONE:** Hai selezionato `{', '.join(cani_non_autorizzati_multiplo)}`, ma **non possiedi l'abilitazione** per gestirlo/i!")
+            st.error(
+                f"🚨 **ATTENZIONE:** Hai selezionato `{', '.join(cani_non_autorizzati_multiplo)}`, ma **non possiedi l'abilitazione** per gestirlo/i!"
+            )
 
         nota_multiplo_input = st.text_area(
             "Nota comune per i turni (Opzionale):",
             placeholder="Scrivi qui eventuali note...",
-            key="input_nota_multiplo"
+            key="input_nota_multiplo",
         )
 
-        submit_multiplo = st.button(label="Registra Tutti i Turni in Blocco 🚀", key="btn_submit_multiplo")
+        submit_multiplo = st.button(
+            label="Registra Tutti i Turni in Blocco 🚀", key="btn_submit_multiplo"
+        )
 
         if submit_multiplo:
-            orario_valido_m, msg_orario_m = valida_coerenza_orario(fascia_multiplo, ora_inizio_m, ora_fine_m, senza_fine_m)
+            orario_valido_m, msg_orario_m = valida_coerenza_orario(
+                fascia_multiplo, ora_inizio_m, ora_fine_m, senza_fine_m
+            )
             if not orario_valido_m:
                 st.toast(msg_orario_m, icon="🚨")
                 st.error(msg_orario_m)
-            elif prosegui_pome_m and not senza_fine_pome_cont_m and ora_fine_pome_cont_m <= time(14, 30):
+            elif (
+                prosegui_pome_m
+                and not senza_fine_pome_cont_m
+                and ora_fine_pome_cont_m <= time(14, 30)
+            ):
                 msg_err_pm = "❌ **Errore orario pomeriggio:** L'orario di fine del pomeriggio deve essere successivo alle 14:30."
                 st.toast(msg_err_pm, icon="🚨")
                 st.error(msg_err_pm)
@@ -1155,38 +1473,46 @@ if menu == "📅 Inserisci":
                 else:
                     if volontario_finale not in st.session_state.volontari_db:
                         st.session_state.volontari_db.append(volontario_finale)
-                        db.collection("volontari").document("lista").set({"elementi": st.session_state.volontari_db})
+                        db.collection("volontari").document("lista").set(
+                            {"elementi": st.session_state.volontari_db}
+                        )
                         st.cache_data.clear()
 
                     lista_turni = carica_turni_normalizzati()
                     volontario_normalizzato = volontario_finale.strip().lower()
-                    
+
                     turni_inseriti_count = 0
                     turni_saltati = []
 
                     for giorno_m in giorni_scelti_multiplo:
                         doppione = any(
-                            t.get("volontario", "").strip().lower() == volontario_normalizzato and
-                            t.get("settimana_chiave", t.get("settimana")) == settimana_scelta_chiave and
-                            t.get("giorno") == giorno_m and
-                            t.get("fascia") == fascia_multiplo
+                            t.get("volontario", "").strip().lower()
+                            == volontario_normalizzato
+                            and t.get("settimana_chiave", t.get("settimana"))
+                            == settimana_scelta_chiave
+                            and t.get("giorno") == giorno_m
+                            and t.get("fascia") == fascia_multiplo
                             for t in lista_turni
                         )
 
                         doppione_pome_m = False
                         if prosegui_pome_m:
                             doppione_pome_m = any(
-                                t.get("volontario", "").strip().lower() == volontario_normalizzato and
-                                t.get("settimana_chiave", t.get("settimana")) == settimana_scelta_chiave and
-                                t.get("giorno") == giorno_m and
-                                t.get("fascia") == "Pomeriggio"
+                                t.get("volontario", "").strip().lower()
+                                == volontario_normalizzato
+                                and t.get("settimana_chiave", t.get("settimana"))
+                                == settimana_scelta_chiave
+                                and t.get("giorno") == giorno_m
+                                and t.get("fascia") == "Pomeriggio"
                                 for t in lista_turni
                             )
 
                         if doppione or doppione_pome_m:
                             turni_saltati.append(giorno_m)
                         else:
-                            base_ts_m = str(datetime.now().timestamp()) + f"_{giorno_m[:3]}"
+                            base_ts_m = (
+                                str(datetime.now().timestamp()) + f"_{giorno_m[:3]}"
+                            )
                             id_turno = base_ts_m
                             gruppo_id_m = f"cont_{base_ts_m}" if prosegui_pome_m else ""
 
@@ -1206,12 +1532,18 @@ if menu == "📅 Inserisci":
                                 nuovo_turno["continuato_ruolo"] = "mattina_prosegue"
 
                             try:
-                                db.collection("turni").document(id_turno).set(nuovo_turno)
+                                db.collection("turni").document(id_turno).set(
+                                    nuovo_turno
+                                )
                                 turni_inseriti_count += 1
 
                                 if prosegui_pome_m:
                                     id_turno_pome_m = f"{base_ts_m}_pome"
-                                    orario_pome_str_m = "Dalle 14:30" if senza_fine_pome_cont_m else f"14:30 - {ora_fine_pome_cont_m.strftime('%H:%M')}"
+                                    orario_pome_str_m = (
+                                        "Dalle 14:30"
+                                        if senza_fine_pome_cont_m
+                                        else f"14:30 - {ora_fine_pome_cont_m.strftime('%H:%M')}"
+                                    )
                                     nuovo_turno_pome_m = {
                                         "id": id_turno_pome_m,
                                         "settimana": settimana_scelta_label,
@@ -1225,396 +1557,552 @@ if menu == "📅 Inserisci":
                                         "gruppo_continuato_id": gruppo_id_m,
                                         "continuato_ruolo": "pomeriggio_collegato",
                                     }
-                                    db.collection("turni").document(id_turno_pome_m).set(nuovo_turno_pome_m)
+                                    db.collection("turni").document(
+                                        id_turno_pome_m
+                                    ).set(nuovo_turno_pome_m)
                             except Exception as e:
                                 st.error(f"Errore su {giorno_m}: {e}")
 
                     st.cache_data.clear()
                     if turni_inseriti_count > 0:
-                        st.toast(f"Registrati con successo {turni_inseriti_count} giorni in blocco!", icon="🎉")
+                        st.toast(
+                            f"Registrati con successo {turni_inseriti_count} giorni in blocco!",
+                            icon="🎉",
+                        )
                     if turni_saltati:
                         msg_saltati = f"⚠️ Alcuni giorni sono stati saltati perché avevi già un turno registrato: `{', '.join(turni_saltati)}`"
                         st.toast(msg_saltati, icon="⚠️")
                         st.warning(msg_saltati)
-                    
+
                     if turni_inseriti_count > 0:
                         st.rerun()
 
+
+# ==============================================================================
+# SEZIONE 2: PANORAMICA SETTIMANALE
+# ==============================================================================
 elif menu == "👀 Panoramica":
-    st.header("Gestione Turni e Copertura")
+    st.header("👀 Panoramica Turni Settimanali")
 
-    # --- FINESTRA MODALE PER MODIFICA TOTALE DEL TURNO ---
-    @st.dialog("✏️ Modifica Completa Turno", width="large")
-    def modale_modifica_turno(turno_da_modificare):
-        t_id = turno_da_modificare["id"]
-        vol_nome = turno_da_modificare["volontario"]
-        giorni_lista = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
-        
-        st.markdown(f"**Volontario:** 👤 {vol_nome}")
-        
-        col_dg1, col_dg2 = st.columns(2)
-        with col_dg1:
-            idx_g = giorni_lista.index(turno_da_modificare.get("giorno")) if turno_da_modificare.get("giorno") in giorni_lista else 0
-            nuovo_giorno = st.selectbox("Giorno della settimana:", giorni_lista, index=idx_g, key=f"dlg_giorno_{t_id}")
-        with col_dg2:
-            fascia_att = turno_da_modificare.get("fascia", "Mattina")
-            idx_f = 0 if fascia_att == "Mattina" else 1
-            nuova_fascia = st.selectbox("Fascia oraria:", ["Mattina", "Pomeriggio"], index=idx_f, key=f"dlg_fascia_{t_id}")
-
-        ora_in_salv, ora_out_salv, senza_fine_salv = estrai_orari_da_stringa(
-            turno_da_modificare.get("orario", ""), fascia_att
-        )
-
-        if nuova_fascia != fascia_att:
-            if nuova_fascia == "Mattina" and ora_in_salv >= time(13, 0):
-                ora_in_salv, ora_out_salv = time(8, 30), time(12, 0)
-            elif nuova_fascia == "Pomeriggio" and ora_in_salv < time(12, 0):
-                ora_in_salv, ora_out_salv = time(14, 30), time(18, 0)
-
-        st.markdown("**Orario del turno:**")
-        col_do1, col_do2 = st.columns(2)
-        with col_do1:
-            m_inizio = st.time_input("Da:", value=ora_in_salv, key=f"dlg_in_{t_id}_{nuova_fascia}")
-        
-        m_senza_fine = st.checkbox("Senza orario di fine (da quest'ora in poi)", value=senza_fine_salv, key=f"dlg_sf_{t_id}")
-        
-        m_fine = None
-        with col_do2:
-            if not m_senza_fine:
-                m_fine = st.time_input("A:", value=ora_out_salv, key=f"dlg_out_{t_id}_{nuova_fascia}")
-            else:
-                st.markdown("<br><i>Nessun limite</i>", unsafe_allow_html=True)
-
-        nuovo_orario_str = f"Dalle {m_inizio.strftime('%H:%M')}" if m_senza_fine else f"{m_inizio.strftime('%H:%M')} - {m_fine.strftime('%H:%M')}"
-
-        nuovi_cani = st.pills(
-            "🐾 Cani gestiti:",
-            options=st.session_state.cani,
-            default=[c for c in turno_da_modificare.get("cani_fatti", []) if c in st.session_state.cani],
-            selection_mode="multi",
-            key=f"dlg_cani_{t_id}"
-        )
-
-        nuova_nota = st.text_area("💬 Nota personale:", value=turno_da_modificare.get("note", ""), key=f"dlg_nota_{t_id}")
-
-        if st.button("Salva Modifiche Turno ✅", type="primary", use_container_width=True, key=f"dlg_save_{t_id}"):
-            orario_ok, msg_err_orario = valida_coerenza_orario(nuova_fascia, m_inizio, m_fine, m_senza_fine)
-            if not orario_ok:
-                st.error(msg_err_orario)
-            elif not nuovi_cani:
-                st.error("❌ Errore: seleziona almeno un cane.")
-            elif not valida_e_salva_turno(vol_nome, nuovi_cani):
-                pass
-            else:
-                s_chiave_curr = turno_da_modificare.get("settimana_chiave", chiave_corr)
-                s_label_curr = info_sett.get(s_chiave_curr, turno_da_modificare.get("settimana", label_corr))
-
-                t_aggiornato = {
-                    "id": t_id,
-                    "settimana": s_label_curr,
-                    "settimana_chiave": s_chiave_curr,
-                    "volontario": vol_nome,
-                    "giorno": nuovo_giorno,
-                    "fascia": nuova_fascia,
-                    "orario": nuovo_orario_str,
-                    "cani_fatti": nuovi_cani,
-                    "note": nuova_nota.strip()
-                }
-                if turno_da_modificare.get("gruppo_continuato_id"):
-                    t_aggiornato["gruppo_continuato_id"] = turno_da_modificare["gruppo_continuato_id"]
-                if turno_da_modificare.get("continuato_ruolo"):
-                    t_aggiornato["continuato_ruolo"] = turno_da_modificare["continuato_ruolo"]
-
-                salva_su_firestore("turni", t_id, t_aggiornato)
-                st.toast("Turno modificato con successo!", icon="✅")
-                st.rerun()
-
-    modalita_vista_panoramica = st.pills(
-        "Modalità di visualizzazione:",
-        ["📅 Settimana Completa", "🎯 Solo Oggi (In evidenza)"],
-        default="🎯 Solo Oggi (In evidenza)",
-        key="pills_modalita_panoramica"
-    )
-
-    turni_attuali = carica_turni_normalizzati()
+    turni_panoramica = carica_turni_normalizzati()
 
     if is_weekend_o_venerdi_sera:
-        scelte_visualizzazione = [label_corr, label_pros]
-        mappa_scelte_vis = {label_corr: chiave_corr, label_pros: chiave_pros}
+        opzioni_panoramica = [label_corr, label_pros]
+        chiavi_panoramica = {label_corr: chiave_corr, label_pros: chiave_pros}
     else:
-        scelte_visualizzazione = [label_corr]
-        mappa_scelte_vis = {label_corr: chiave_corr}
+        opzioni_panoramica = [label_corr]
+        chiavi_panoramica = {label_corr: chiave_corr}
 
-    settimana_vista_label = st.radio(
+    sett_pan_label = st.radio(
         "Seleziona la settimana da visualizzare:",
-        scelte_visualizzazione,
+        opzioni_panoramica,
         horizontal=True,
+        key="radio_panoramica_settimana",
     )
-    settimana_vista_chiave = mappa_scelte_vis[settimana_vista_label]
-
-    try:
-        anno_s, sett_s = settimana_vista_chiave.split("-W")
-        lunedi_settimana_vista = datetime.fromisocalendar(int(anno_s), int(sett_s), 1).date()
-    except:
-        lunedi_settimana_vista = info_sett["lunedi_corrente"].date()
+    sett_pan_chiave = chiavi_panoramica[sett_pan_label]
 
     turni_filtrati = [
-        t for t in turni_attuali if t.get("settimana_chiave", t.get("settimana")) == settimana_vista_chiave
+        t
+        for t in turni_panoramica
+        if t.get("settimana_chiave", t.get("settimana")) == sett_pan_chiave
     ]
 
-    if st.session_state.get("filtro_cane_side", "Tutti i cani") != "Tutti i cani":
-        cane_scelto = st.session_state["filtro_cane_side"]
-        turni_filtrati = [t for t in turni_filtrati if cane_scelto in t.get("cani_fatti", [])]
-        st.info(f"🔍 Filtro attivo nella sidebar per il cane: **{cane_scelto}**")
+    if filtro_cane != "Tutti i cani":
+        turni_filtrati = [
+            t for t in turni_filtrati if filtro_cane in t.get("cani_fatti", [])
+        ]
 
-    if st.session_state.get("filtro_vol_side", "Tutti i volontari") != "Tutti i volontari":
-        vol_scelto = st.session_state["filtro_vol_side"]
-        turni_filtrati = [t for t in turni_filtrati if t.get("volontario") == vol_scelto]
-        st.info(f"🔍 Filtro attivo nella sidebar per il volontario: **{vol_scelto}**")
+    if filtro_volontario != "Tutti i volontari":
+        turni_filtrati = [
+            t
+            for t in turni_filtrati
+            if t.get("volontario", "").strip().lower()
+            == filtro_volontario.strip().lower()
+        ]
 
-    giorni_settimana = [
-        "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica",
+    try:
+        anno_p, sett_p = sett_pan_chiave.split("-W")
+        lunedi_pan = datetime.fromisocalendar(int(anno_p), int(sett_p), 1).date()
+    except Exception:
+        lunedi_pan = info_sett["lunedi_corrente"].date()
+
+    giorni_settimana_lista = [
+        "Lunedì",
+        "Martedì",
+        "Mercoledì",
+        "Giovedì",
+        "Venerdì",
+        "Sabato",
+        "Domenica",
     ]
-    giorni_map_ita = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
-    giorno_oggi_str = giorni_map_ita[adesso.weekday()]
+    oggi_data_attuale = datetime.now(tz_italia).date()
 
-    if modalita_vista_panoramica == "🎯 Solo Oggi (In evidenza)":
-        giorni_da_mostrare = [(adesso.weekday(), giorno_oggi_str)]
-        st.caption(f"📌 Stai visualizzando esclusivamente la giornata odierna: **{giorno_oggi_str}**")
-    else:
-        giorni_da_mostrare = [(idx, g) for idx, g in enumerate(giorni_settimana)]
+    for idx_g, giorno_nome in enumerate(giorni_settimana_lista):
+        data_corrente_giorno = lunedi_pan + timedelta(days=idx_g)
+        data_giorno_str = data_corrente_giorno.strftime("%d/%m/%Y")
+        is_oggi = data_corrente_giorno == oggi_data_attuale
 
-    if not turni_filtrati and modalita_vista_panoramica == "📅 Settimana Completa":
-        st.info("Nessun turno trovato con i filtri selezionati per questo periodo.")
-    else:
-        for idx_g, giorno in giorni_da_mostrare:
-            turni_giorno = [t for t in turni_filtrati if t["giorno"] == giorno]
-            if not turni_giorno and modalita_vista_panoramica == "📅 Settimana Completa" and (st.session_state.get("filtro_cane_side", "Tutti i cani") != "Tutti i cani" or st.session_state.get("filtro_vol_side", "Tutti i volontari") != "Tutti i volontari"):
-                continue
-                
-            data_giorno_corrente = lunedi_settimana_vista + timedelta(days=idx_g)
+        titolo_giorno = f"📅 {giorno_nome} ({data_giorno_str})"
+        if is_oggi:
+            titolo_giorno += " — 🌟 OGGI"
 
-            col_tit_giorno, col_btn_report = st.columns([3, 2])
-            with col_tit_giorno:
-                st.markdown(f"## 📌 {giorno} ({data_giorno_corrente.strftime('%d/%m/%Y')})")
-            
-            is_mattina_corrente = ((ora_attuale < 13) or st.session_state.is_admin) and (settimana_vista_chiave == chiave_corr)
-            if giorno == giorno_oggi_str and is_mattina_corrente:
-                with col_btn_report:
-                    turni_oggi_report = [
-                        t for t in turni_attuali 
-                        if t.get("giorno") == giorno_oggi_str and t.get("settimana_chiave", t.get("settimana")) == chiave_corr
+        with st.container(border=True):
+            st.subheader(titolo_giorno)
+
+            col_mat, col_pom = st.columns(2)
+            for fascia_nome, col_target in [
+                ("Mattina", col_mat),
+                ("Pomeriggio", col_pom),
+            ]:
+                with col_target:
+                    icona_f = "🌅" if fascia_nome == "Mattina" else "🌇"
+                    st.markdown(f"#### {icona_f} {fascia_nome}")
+
+                    turni_slot = [
+                        t
+                        for t in turni_filtrati
+                        if t.get("giorno") == giorno_nome
+                        and t.get("fascia") == fascia_nome
                     ]
-                    
-                    cani_con_uscita = {}
-                    for t in turni_oggi_report:
-                        vol = t.get("volontario")
-                        for c in t.get("cani_fatti", []):
-                            if c not in cani_con_uscita:
-                                cani_con_uscita[c] = []
-                            if vol not in cani_con_uscita[c]:
-                                cani_con_uscita[c].append(vol)
-                    
-                    cani_che_escono = list(cani_con_uscita.keys())
-                    
-                    cani_che_non_escono = []
-                    for c in st.session_state.cani:
-                        if c not in cani_con_uscita:
-                            d_entrata_str = st.session_state.cani_dettagli.get(c, {}).get("data_entrata", "01/01/2000")
+                    turni_slot.sort(key=chiave_ordinamento_turno_panoramica)
+
+                    # Calcolo copertura cani nello slot (solo se non filtrato)
+                    if (
+                        filtro_cane == "Tutti i cani"
+                        and filtro_volontario == "Tutti i volontari"
+                    ):
+                        cani_coperti_slot = set()
+                        for ts in turni_slot:
+                            for c_f in ts.get("cani_fatti", []):
+                                cani_coperti_slot.add(c_f)
+
+                        cani_attivi_giorno = []
+                        for c_anag in st.session_state.cani:
+                            d_ent_s = st.session_state.cani_dettagli.get(
+                                c_anag, {}
+                            ).get("data_entrata", "01/01/2000")
                             try:
-                                d_ent_date = datetime.strptime(d_entrata_str, "%d/%m/%Y").date()
-                            except:
-                                d_ent_date = datetime(2000, 1, 1).date()
-                            if d_ent_date <= data_giorno_corrente:
-                                cani_che_non_escono.append(c)
-                    
-                    report_lines = []
-                    report_lines.append(f"REPORT GIORNALIERO CANILE - {giorno_oggi_str} ({adesso.strftime('%d/%m/%Y')})")
-                    report_lines.append("="*50 + "\n")
-                    
-                    report_lines.append("1. CANI CHE ESCONO:")
-                    if not cani_che_escono:
-                        report_lines.append("   Nessun cane pianificato per l'uscita oggi.")
-                    else:
-                        for c in sorted(cani_che_escono):
-                            vols = ", ".join(cani_con_uscita[c])
-                            report_lines.append(f"   - {c} (Gestito/a da: {vols})")
-                    
-                    report_lines.append("\n2. CANI CHE NON ESCONO:")
-                    if not cani_che_non_escono:
-                        report_lines.append("   Tutti i cani idonei escono oggi!")
-                    else:
-                        for c in sorted(cani_che_non_escono):
-                            report_lines.append(f"   - {c}")
-                    
-                    report_testo = "\n".join(report_lines)
-                    
-                    st.download_button(
-                        label="📥 Scarica Report Mattina",
-                        data=report_testo,
-                        file_name=f"report_canile_{giorno_oggi_str.lower()}_{adesso.strftime('%Y%m%d')}.txt",
-                        mime="text/plain",
-                        key=f"btn_download_report_{giorno}_{settimana_vista_chiave}"
-                    )
+                                d_ent_d = datetime.strptime(
+                                    d_ent_s, "%d/%m/%Y"
+                                ).date()
+                            except Exception:
+                                d_ent_d = datetime(2000, 1, 1).date()
+                            if d_ent_d <= data_corrente_giorno:
+                                cani_attivi_giorno.append(c_anag)
 
-            col_m, col_p = st.columns(2)
-
-            def mostra_fascia_calendario(fascia_nome, col_container):
-                with col_container:
-                    with st.container(border=True):
-                        icona_fascia = "🌅" if fascia_nome == "Mattina" else "🌇"
-                        st.markdown(f"### {icona_fascia} {fascia_nome}")
-                        
-                        chiave_nota_turno = f"{settimana_vista_chiave}_{giorno}_{fascia_nome}"
-                        
-                        if not isinstance(st.session_state.note_turni_db, dict):
-                            st.session_state.note_turni_db = {}
-                            
-                        nota_corrente_turno = st.session_state.note_turni_db.get(chiave_nota_turno, {}).get("testo", "")
-                        
-                        if nota_corrente_turno:
-                            st.info(f"📝 **Nota del Turno:** {nota_corrente_turno}")
-                            
-                        if st.session_state.is_admin:
-                            with st.popover(f"✏️ Gestisci Nota Turno ({fascia_nome})"):
-                                with st.form(key=f"form_nota_gen_{chiave_nota_turno}"):
-                                    nuova_nota_gen = st.text_area("Nota / Appunto per questo turno:", value=nota_corrente_turno, key=f"inp_n_{chiave_nota_turno}")
-                                    btn_salva_ng = st.form_submit_button("Salva Nota Turno 💾")
-                                    if btn_salva_ng:
-                                        dati_nota = {"id": chiave_nota_turno, "settimana_chiave": settimana_vista_chiave, "giorno": giorno, "fascia": fascia_nome, "testo": nuova_nota_gen}
-                                        st.session_state.note_turni_db[chiave_nota_turno] = dati_nota
-                                        salva_su_firestore("note_turni", chiave_nota_turno, dati_nota)
-                                        st.success("Nota aggiornata!")
-                                        st.rerun()
-
-                        turni_fascia = [
-                            t for t in turni_giorno if t["fascia"] == fascia_nome
+                        cani_mancanti_slot = [
+                            c
+                            for c in cani_attivi_giorno
+                            if c not in cani_coperti_slot
                         ]
 
-                        def ottieni_ordinamento_turno(turno):
-                            id_t = str(turno.get("id", ""))
-                            vol_t = str(turno.get("volontario", ""))
-                            is_lpu = 1 if (id_t.startswith("lpu_") or "(LPU)" in vol_t) else 0
-                            
-                            orario_str = turno.get("orario", "00:00")
-                            try:
-                                parte_ora = orario_str.replace("Dalle ", "").split("-")[0].strip()
-                                ora_inizio = datetime.strptime(parte_ora, "%H:%M").time()
-                            except:
-                                ora_inizio = time(0, 0)
-                            return (is_lpu, ora_inizio)
-
-                        turni_fascia_ordinati = sorted(turni_fascia, key=ottieni_ordinamento_turno)
-
-                        cani_validi_oggi = []
-                        for c in st.session_state.cani:
-                            d_entrata_str = st.session_state.cani_dettagli.get(c, {}).get("data_entrata", "01/01/2000")
-                            try:
-                                d_ent_date = datetime.strptime(d_entrata_str, "%d/%m/%Y").date()
-                            except:
-                                d_ent_date = datetime(2000, 1, 1).date()
-                            if d_ent_date <= data_giorno_corrente:
-                                cani_validi_oggi.append(c)
-
-                        if not turni_fascia_ordinati:
-                            st.caption("Nessun volontario registrato.")
-                            st.markdown("**Cani scoperti:**")
-                            for c in sorted(cani_validi_oggi):
-                                st.error(f"❌ {c}")
+                        if not turni_slot:
+                            st.error("🚨 Nessun turno inserito")
+                        elif cani_mancanti_slot:
+                            st.warning(
+                                f"⚠️ Mancano: **{', '.join(cani_mancanti_slot)}**"
+                            )
                         else:
-                            st.markdown("**Volontari presenti:**")
-                            for t in turni_fascia_ordinati:
-                                cani_str = ", ".join(t["cani_fatti"]) if t.get("cani_fatti") else ""
-                                if cani_str:
-                                    dettaglio_mostra = f"🐾 [{cani_str}]"
-                                else:
-                                    dettaglio_mostra = "🧹 *Pulizie / LPU*"
+                            st.success("✅ Tutti i cani coperti")
 
-                                orario_mostra_str = formatta_orario_mostra(t)
-                                badge_cont_str = formatta_badge_continuato(t)
+                    if not turni_slot:
+                        st.caption("Nessun volontario presente in questa fascia.")
+                    else:
+                        for t_item in turni_slot:
+                            t_id = str(t_item.get("id", ""))
+                            vol_nome = t_item.get("volontario", "Sconosciuto")
+                            is_lpu_turno = t_id.startswith("lpu_") or "(LPU)" in vol_nome
+                            orario_disp = formatta_orario_mostra(t_item)
+                            badge_cont = formatta_badge_continuato(t_item)
+                            cani_list = t_item.get("cani_fatti", [])
+                            nota_t = t_item.get("note", "").strip()
 
-                                st.write(
-                                    f"• **{t['volontario']}** ({orario_mostra_str}){badge_cont_str} {dettaglio_mostra}"
+                            with st.container(border=True):
+                                st.markdown(
+                                    f"👤 **{vol_nome}** — ⏰ `{orario_disp}`{badge_cont}"
                                 )
+                                if is_lpu_turno or not cani_list:
+                                    st.markdown("🧹 *Pulizie struttura / LPU*")
+                                else:
+                                    st.markdown(f"🐾 **Cani:** {', '.join(cani_list)}")
 
-                                nota_singolo = t.get("note", "")
-                                if nota_singolo:
-                                    st.markdown(f"> 💬 *Nota:* {nota_singolo}")
+                                if nota_t:
+                                    st.caption(f"💬 {nota_t}")
 
-                                if st.session_state.is_admin:
-                                    col_mod, col_del = st.columns(2)
-                                    with col_mod:
-                                        if not t['id'].startswith("lpu_"):
+                                if not is_lpu_turno:
+                                    col_b1, col_b2 = st.columns(2)
+                                    with col_b1:
+                                        if st.button(
+                                            "✏️ Modifica",
+                                            key=f"btn_edit_t_{t_id}",
+                                            use_container_width=True,
+                                        ):
+                                            st.session_state[f"editing_t_{t_id}"] = (
+                                                not st.session_state.get(
+                                                    f"editing_t_{t_id}", False
+                                                )
+                                            )
+                                            st.rerun()
+                                    with col_b2:
+                                        with st.popover(
+                                            "🗑️ Elimina", use_container_width=True
+                                        ):
+                                            st.write(
+                                                f"Eliminare il turno di **{vol_nome}**?"
+                                            )
                                             if st.button(
-                                                f"✏️ Modifica ({t['volontario']})",
-                                                key=f"mod_btn_{giorno}_{fascia_nome}_{t['id']}",
+                                                "Conferma 🛑",
+                                                key=f"conf_del_t_{t_id}",
                                             ):
-                                                modale_modifica_turno(t)
-                                        else:
-                                            st.caption("*(LPU)*")
-                                    
-                                    with col_del:
-                                        with st.popover(f"🗑️ Elimina", key=f"del_pop_{t['id']}"):
-                                            gruppo_cont = t.get("gruppo_continuato_id", "")
-                                            if gruppo_cont:
-                                                st.write("Turno continuato collegato:")
-                                                if st.button("Elimina solo questa fascia", key=f"conf_del_solo_{t['id']}"):
-                                                    elimina_da_firestore("turni", t['id'])
-                                                    st.success("Fascia eliminata!")
+                                                gruppo_c = t_item.get(
+                                                    "gruppo_continuato_id", ""
+                                                )
+                                                elimina_da_firestore("turni", t_id)
+                                                if gruppo_c:
+                                                    for altro_t in turni_panoramica:
+                                                        if (
+                                                            altro_t.get(
+                                                                "gruppo_continuato_id"
+                                                            )
+                                                            == gruppo_c
+                                                            and str(altro_t.get("id"))
+                                                            != t_id
+                                                        ):
+                                                            elimina_da_firestore(
+                                                                "turni",
+                                                                str(altro_t.get("id")),
+                                                            )
+                                                st.toast(
+                                                    "Turno eliminato!", icon="🗑️"
+                                                )
+                                                st.rerun()
+
+                                    if st.session_state.get(
+                                        f"editing_t_{t_id}", False
+                                    ):
+                                        with st.form(key=f"form_mod_t_{t_id}"):
+                                            st.markdown(
+                                                f"**Modifica turno di {vol_nome}**"
+                                            )
+                                            t_in_def, t_out_def, sf_def = (
+                                                estrai_orari_da_stringa(
+                                                    t_item.get("orario", ""),
+                                                    fascia_nome,
+                                                )
+                                            )
+                                            new_in = st.time_input(
+                                                "Da:",
+                                                value=t_in_def,
+                                                key=f"mod_in_{t_id}",
+                                            )
+                                            new_sf = st.checkbox(
+                                                "Senza orario di fine",
+                                                value=sf_def,
+                                                key=f"mod_sf_{t_id}",
+                                            )
+                                            new_out = st.time_input(
+                                                "A:",
+                                                value=t_out_def,
+                                                key=f"mod_out_{t_id}",
+                                            )
+                                            cani_validi_def = [
+                                                c
+                                                for c in cani_list
+                                                if c in st.session_state.cani
+                                            ]
+                                            new_cani = st.pills(
+                                                "Cani:",
+                                                options=st.session_state.cani,
+                                                default=cani_validi_def,
+                                                selection_mode="multi",
+                                                key=f"mod_cani_{t_id}",
+                                            )
+                                            new_nota = st.text_input(
+                                                "Nota:",
+                                                value=nota_t,
+                                                key=f"mod_nota_{t_id}",
+                                            )
+
+                                            if st.form_submit_button("Salva ✅"):
+                                                ok_or, msg_or = valida_coerenza_orario(
+                                                    fascia_nome,
+                                                    new_in,
+                                                    new_out,
+                                                    new_sf,
+                                                )
+                                                if not ok_or:
+                                                    st.error(msg_or)
+                                                elif not new_cani:
+                                                    st.error(
+                                                        "Seleziona almeno un cane."
+                                                    )
+                                                elif valida_e_salva_turno(
+                                                    vol_nome, new_cani
+                                                ):
+                                                    new_orario_str = (
+                                                        f"Dalle {new_in.strftime('%H:%M')}"
+                                                        if new_sf
+                                                        else f"{new_in.strftime('%H:%M')} - {new_out.strftime('%H:%M')}"
+                                                    )
+                                                    t_agg = dict(t_item)
+                                                    t_agg["orario"] = new_orario_str
+                                                    t_agg["cani_fatti"] = new_cani
+                                                    t_agg["note"] = new_nota.strip()
+                                                    salva_su_firestore(
+                                                        "turni", t_id, t_agg
+                                                    )
+                                                    st.session_state[
+                                                        f"editing_t_{t_id}"
+                                                    ] = False
+                                                    st.success("Turno aggiornato!")
                                                     st.rerun()
-                                                if st.button("Elimina tutta la giornata 🛑", key=f"conf_del_tutto_{t['id']}"):
-                                                    collegati = [item for item in turni_attuali if item.get("gruppo_continuato_id") == gruppo_cont]
-                                                    for item_c in collegati:
-                                                        elimina_da_firestore("turni", item_c["id"])
-                                                    st.success("Turno continuato eliminato!")
-                                                    st.rerun()
-                                            else:
-                                                st.write("Eliminare questo turno?")
-                                                if st.button("Conferma 🛑", key=f"conf_del_{t['id']}"):
-                                                    if t['id'].startswith("lpu_"):
-                                                        original_lpu_id = t['id'].replace("lpu_", "")
-                                                        tutti_lpu = carica_da_firestore_live("turni_lpu", [])
-                                                        lpu_trovato = next((item for item in tutti_lpu if item.get("id") == original_lpu_id), None)
-                                                        
-                                                        if lpu_trovato:
-                                                            nome_lp = lpu_trovato.get("lpu")
-                                                            ore_storno = lpu_trovato.get("ore", 0.0)
-                                                            if nome_lp in st.session_state.lpu_data:
-                                                                st.session_state.lpu_data[nome_lp]["ore_fatte"] = max(
-                                                                    0.0, st.session_state.lpu_data[nome_lp]["ore_fatte"] - ore_storno
-                                                                )
-                                                                salva_su_firestore("lpu_data", nome_lp, st.session_state.lpu_data[nome_lp])
-                                                            
-                                                            elimina_da_firestore("turni_lpu", original_lpu_id)
 
-                                                    elimina_da_firestore("turni", t['id'])
-                                                    st.success("Turno eliminato!")
-                                                    st.rerun()
 
-                            st.markdown("---")
-                            st.markdown("**Cani scoperti:**")
-                            cani_coperti = set()
-                            for t in turni_fascia_ordinati:
-                                for c in t.get("cani_fatti", []):
-                                    cani_coperti.add(c)
+# ==============================================================================
+# SEZIONE 3: PIANIFICAZIONE CANI CHIUSI / GRUPPO DEDICATO (EDUCATRICE)
+# ==============================================================================
+elif menu == "🎓 Cani Chiusi / Gruppo":
+    st.header("🎓 Pianificazione Settimanale Cani Chiusi & Gruppo Dedicato")
+    st.markdown(
+        "Tabella visibile a tutti per consultare i volontari abilitati presenti in ciascun turno "
+        "e indicare chi se ne occuperà. **Solo l'educatrice** (o l'Admin) può modificare le assegnazioni."
+    )
 
-                            cani_scoperti = [
-                                c for c in cani_validi_oggi if c not in cani_coperti
-                            ]
+    puo_modificare_educatrice = bool(
+        st.session_state.is_admin or st.session_state.is_educatrice
+    )
 
-                            if cani_scoperti:
-                                for c in sorted(cani_scoperti):
-                                    st.error(f"❌ {c}")
+    with st.expander(
+        "🔐 Accesso Modifica Educatrice", expanded=not puo_modificare_educatrice
+    ):
+        if st.session_state.is_admin:
+            st.success(
+                "🔓 Accesso attivo tramite **Area Admin** (puoi modificare la tabella)."
+            )
+        elif not st.session_state.is_educatrice:
+            pwd_educatrice_attesa = st.secrets.get(
+                "EDUCATRICE_PASSWORD", st.secrets.get("ADMIN_PASSWORD", "educatrice")
+            )
+            with st.form("form_login_educatrice"):
+                pwd_ed_input = st.text_input(
+                    "Password Educatrice:",
+                    type="password",
+                    key="pwd_educatrice_input",
+                )
+                btn_ed_login = st.form_submit_button("Sblocca Modifica")
+                if btn_ed_login:
+                    if pwd_ed_input == pwd_educatrice_attesa:
+                        st.session_state.is_educatrice = True
+                        st.success("Modalità modifica educatrice sbloccata!")
+                        st.rerun()
+                    else:
+                        st.error("Password educatrice non valida.")
+        else:
+            st.success(
+                "🔓 Modalità **Educatrice** attiva: puoi assegnare i volontari nella tabella."
+            )
+            if st.button("🔒 Blocca Modifica Educatrice", key="btn_blocca_educatrice"):
+                st.session_state.is_educatrice = False
+                st.rerun()
+
+    st.markdown("---")
+
+    if is_weekend_o_venerdi_sera:
+        scelte_settimana_ed = [label_corr, label_pros]
+        mappa_settimana_ed = {label_corr: chiave_corr, label_pros: chiave_pros}
+    else:
+        scelte_settimana_ed = [label_corr]
+        mappa_settimana_ed = {label_corr: chiave_corr}
+
+    sett_ed_label = st.radio(
+        "Settimana di riferimento:",
+        scelte_settimana_ed,
+        horizontal=True,
+        key="radio_sett_educatrice",
+    )
+    sett_ed_chiave = mappa_settimana_ed[sett_ed_label]
+
+    cani_speciali = [
+        c
+        for c in st.session_state.cani
+        if st.session_state.cani_dettagli.get(c, {}).get("cane_chiuso", False)
+        or st.session_state.cani_dettagli.get(c, {}).get("gruppo_dedicato", False)
+    ]
+
+    if not cani_speciali:
+        st.info(
+            "Nessun cane è attualmente impostato come **🔒 Cane chiuso** o **👥 Cani con gruppo dedicato** nella scheda Cani."
+        )
+    else:
+        filtro_cane_ed = st.selectbox(
+            "Filtra per cane:",
+            ["Tutti i cani chiusi / gruppo"] + cani_speciali,
+            key="sel_filtro_cane_educatrice",
+        )
+        cani_da_mostrare = (
+            cani_speciali
+            if filtro_cane_ed == "Tutti i cani chiusi / gruppo"
+            else [filtro_cane_ed]
+        )
+
+        turni_sett_ed = [
+            t
+            for t in carica_turni_normalizzati()
+            if t.get("settimana_chiave", t.get("settimana")) == sett_ed_chiave
+        ]
+
+        giorni_7 = [
+            "Lunedì",
+            "Martedì",
+            "Mercoledì",
+            "Giovedì",
+            "Venerdì",
+            "Sabato",
+            "Domenica",
+        ]
+        fasce_2 = ["Mattina", "Pomeriggio"]
+
+        pianificazione_db = st.session_state.pianificazione_educatrice
+        if not isinstance(pianificazione_db, dict):
+            pianificazione_db = {}
+
+        for cane_sp in cani_da_mostrare:
+            det_sp = st.session_state.cani_dettagli.get(cane_sp, {})
+            tag_tipo = []
+            if det_sp.get("cane_chiuso", False):
+                tag_tipo.append("🔒 Cane chiuso")
+            if det_sp.get("gruppo_dedicato", False):
+                tag_tipo.append("👥 Gruppo dedicato")
+            tipo_label = " | ".join(tag_tipo)
+
+            with st.container(border=True):
+                st.markdown(f"### 🐾 {cane_sp} — *{tipo_label}*")
+
+                doc_id_cane_sett = f"{sett_ed_chiave}_{cane_sp}"
+                dati_cane_sett = pianificazione_db.get(doc_id_cane_sett, {})
+                assegnazioni_slot = (
+                    dati_cane_sett.get("assegnazioni", {})
+                    if isinstance(dati_cane_sett, dict)
+                    else {}
+                )
+                nota_generale_cane = (
+                    dati_cane_sett.get("nota_settimana", "")
+                    if isinstance(dati_cane_sett, dict)
+                    else ""
+                )
+
+                if not puo_modificare_educatrice and nota_generale_cane:
+                    st.info(
+                        f"📝 **Indicazione educatrice per la settimana:** {nota_generale_cane}"
+                    )
+
+                nuove_assegnazioni_cane = {}
+
+                for fascia_g in fasce_2:
+                    st.markdown(
+                        f"**{'🌅' if fascia_g == 'Mattina' else '🌇'} {fascia_g}**"
+                    )
+                    cols_7 = st.columns(7)
+
+                    for idx_d, giorno_d in enumerate(giorni_7):
+                        slot_key = f"{giorno_d}_{fascia_g}"
+                        turni_slot = [
+                            t
+                            for t in turni_sett_ed
+                            if t.get("giorno") == giorno_d
+                            and t.get("fascia") == fascia_g
+                        ]
+
+                        volontari_abilitati_in_slot = []
+                        for t in turni_slot:
+                            vol_n = str(t.get("volontario", "")).strip()
+                            if not vol_n or "(LPU)" in vol_n:
+                                continue
+                            if volontario_abilitato_a_cane(vol_n, cane_sp, det_sp):
+                                if vol_n not in volontari_abilitati_in_slot:
+                                    volontari_abilitati_in_slot.append(vol_n)
+
+                        designato_attuale = assegnazioni_slot.get(
+                            slot_key, "— Nessuno —"
+                        )
+
+                        with cols_7[idx_d]:
+                            st.markdown(f"**{giorno_d[:3]}.**")
+
+                            if volontari_abilitati_in_slot:
+                                elenco_pillola = ", ".join(volontari_abilitati_in_slot)
+                                st.caption(f"Abilitati: {elenco_pillola}")
                             else:
-                                st.success("Tutti i cani sono coperti!")
+                                st.caption("Nessun abilitato in turno")
 
-            with col_m:
-                mostra_fascia_calendario("Mattina", col_m)
-            with col_p:
-                mostra_fascia_calendario("Pomeriggio", col_p)
+                            opzioni_designazione = ["— Nessuno —"] + list(
+                                volontari_abilitati_in_slot
+                            )
+                            if (
+                                designato_attuale
+                                and designato_attuale != "— Nessuno —"
+                                and designato_attuale not in opzioni_designazione
+                            ):
+                                opzioni_designazione.append(designato_attuale)
 
-            st.markdown("---")
+                            idx_sel = (
+                                opzioni_designazione.index(designato_attuale)
+                                if designato_attuale in opzioni_designazione
+                                else 0
+                            )
 
+                            if puo_modificare_educatrice:
+                                scelta_slot = st.selectbox(
+                                    f"Assegna {cane_sp} ({giorno_d} {fascia_g})",
+                                    options=opzioni_designazione,
+                                    index=idx_sel,
+                                    label_visibility="collapsed",
+                                    key=f"ed_sel_{sett_ed_chiave}_{cane_sp}_{slot_key}",
+                                )
+                                nuove_assegnazioni_cane[slot_key] = scelta_slot
+                                if scelta_slot != "— Nessuno —":
+                                    st.success(f"👉 {scelta_slot}")
+                            else:
+                                nuove_assegnazioni_cane[slot_key] = designato_attuale
+                                if (
+                                    designato_attuale
+                                    and designato_attuale != "— Nessuno —"
+                                ):
+                                    st.success(f"👉 {designato_attuale}")
+                                else:
+                                    st.caption("—")
+
+                if puo_modificare_educatrice:
+                    nuova_nota_ed = st.text_input(
+                        f"Nota settimanale educatrice per {cane_sp} (opzionale):",
+                        value=nota_generale_cane,
+                        key=f"ed_nota_{sett_ed_chiave}_{cane_sp}",
+                    )
+                    if st.button(
+                        f"💾 Salva Tabella {cane_sp}",
+                        type="primary",
+                        key=f"btn_salva_ed_{sett_ed_chiave}_{cane_sp}",
+                    ):
+                        payload_ed = {
+                            "id": doc_id_cane_sett,
+                            "settimana_chiave": sett_ed_chiave,
+                            "cane": cane_sp,
+                            "assegnazioni": nuove_assegnazioni_cane,
+                            "nota_settimana": nuova_nota_ed.strip(),
+                        }
+                        st.session_state.pianificazione_educatrice[
+                            doc_id_cane_sett
+                        ] = payload_ed
+                        salva_su_firestore(
+                            "pianificazione_educatrice", doc_id_cane_sett, payload_ed
+                        )
+                        st.success(f"Assegnazioni salvate per {cane_sp}!")
+                        st.rerun()
+
+
+# ==============================================================================
+# SEZIONE 4: ANAGRAFICA CANI
+# ==============================================================================
 elif menu == "🐶 Cani":
     st.header("🐾 Anagrafica e Mini-Schede Cani")
 
@@ -1624,37 +2112,55 @@ elif menu == "🐶 Cani":
         col_i1, col_i2 = st.columns(2)
         with col_i1:
             sesso_cane = st.selectbox("Sesso:", ["Maschio", "Femmina"])
-            
+
             st.markdown("**Data di nascita:**")
             c_g, c_m, c_a = st.columns(3)
             with c_g:
-                giorno_n = st.selectbox("Giorno", list(range(1, 32)), index=0, key="novo_g")
+                giorno_n = st.selectbox(
+                    "Giorno", list(range(1, 32)), index=0, key="novo_g"
+                )
             with c_m:
                 mese_n = st.selectbox("Mese", list(range(1, 13)), index=0, key="novo_m")
             with c_a:
                 anni_disponibili = list(range(datetime.now().year, 2004, -1))
-                anno_n = st.selectbox("Anno", anni_disponibili, index=anni_disponibili.index(2012) if 2012 in anni_disponibili else 0, key="novo_a")
-            
+                anno_n = st.selectbox(
+                    "Anno",
+                    anni_disponibili,
+                    index=anni_disponibili.index(2012)
+                    if 2012 in anni_disponibili
+                    else 0,
+                    key="novo_a",
+                )
+
         with col_i2:
-            taglia_cane = st.selectbox("Taglia:", ["Piccola", "Media-contenuta", "Media", "Media-grande", "Grande"])
-            data_entrata_cane = st.date_input("Data di entrata in canile:", value=datetime.now().date())
-        
+            taglia_cane = st.selectbox(
+                "Taglia:",
+                ["Piccola", "Media-contenuta", "Media", "Media-grande", "Grande"],
+            )
+            data_entrata_cane = st.date_input(
+                "Data di entrata in canile:", value=datetime.now().date()
+            )
+
         st.markdown("---")
         st.markdown("**⚙️ Impostazioni Gestione & Restrizioni:**")
         is_cane_chiuso_new = st.checkbox("🔒 Cane chiuso", key="novo_cane_chiuso")
-        is_gruppo_dedicato_new = st.checkbox("👥 Cani con gruppo dedicato (es. Giada)", key="novo_gruppo_dedicato")
-        
+        is_gruppo_dedicato_new = st.checkbox(
+            "👥 Cani con gruppo dedicato (es. Giada)", key="novo_gruppo_dedicato"
+        )
+
         if st.button("Salva Cane e Scheda 📝", use_container_width=True):
             if n_cane.strip() and n_cane.strip() not in st.session_state.cani:
                 nome_pulito = n_cane.strip()
                 cani_prima_aggiunta = list(st.session_state.cani)
 
                 st.session_state.cani.append(nome_pulito)
-                db.collection("cani").document("lista").set({"elementi": st.session_state.cani})
-                
+                db.collection("cani").document("lista").set(
+                    {"elementi": st.session_state.cani}
+                )
+
                 try:
                     data_nascita_str = f"{giorno_n:02d}/{mese_n:02d}/{anno_n}"
-                except:
+                except Exception:
                     data_nascita_str = "01/01/2012"
 
                 dettagli_nuovi = {
@@ -1663,7 +2169,7 @@ elif menu == "🐶 Cani":
                     "taglia": taglia_cane,
                     "data_entrata": data_entrata_cane.strftime("%d/%m/%Y"),
                     "cane_chiuso": is_cane_chiuso_new,
-                    "gruppo_dedicato": is_gruppo_dedicato_new
+                    "gruppo_dedicato": is_gruppo_dedicato_new,
                 }
                 st.session_state.cani_dettagli[nome_pulito] = dettagli_nuovi
                 salva_su_firestore("cani_dettagli", nome_pulito, dettagli_nuovi)
@@ -1671,10 +2177,12 @@ elif menu == "🐶 Cani":
                 num_turni_agg = propaga_nuovo_cane_ai_turni_futuri(
                     nome_pulito, dettagli_nuovi, cani_prima_aggiunta
                 )
-                
+
                 st.cache_data.clear()
                 if num_turni_agg > 0:
-                    st.success(f"Cane '{nome_pulito}' aggiunto e assegnato automaticamente a {num_turni_agg} turni futuri!")
+                    st.success(
+                        f"Cane '{nome_pulito}' aggiunto e assegnato automaticamente a {num_turni_agg} turni futuri!"
+                    )
                 else:
                     st.success(f"Cane '{nome_pulito}' aggiunto con successo!")
                 st.rerun()
@@ -1684,29 +2192,40 @@ elif menu == "🐶 Cani":
     if st.session_state.is_admin:
         col_btn_c1, col_btn_c2 = st.columns(2)
         with col_btn_c1:
-            if st.button("➕ Aggiungi Nuovo Cane", type="primary", use_container_width=True):
+            if st.button(
+                "➕ Aggiungi Nuovo Cane", type="primary", use_container_width=True
+            ):
                 modale_aggiungi_cane()
         with col_btn_c2:
-            if st.button("🔄 Sincronizza Cani nei Turni Futuri", use_container_width=True):
+            if st.button(
+                "🔄 Sincronizza Cani nei Turni Futuri", use_container_width=True
+            ):
                 n_agg = sincronizza_tutti_i_cani_ai_turni_futuri()
                 if n_agg > 0:
                     st.success(f"Aggiornati {n_agg} turni con i cani mancanti!")
                     st.rerun()
                 else:
-                    st.info("Nessun turno da aggiornare (controlla le date di entrata e le abilitazioni dei cani).")
+                    st.info(
+                        "Nessun turno da aggiornare (controlla le date di entrata e le abilitazioni dei cani)."
+                    )
 
     st.markdown("### Elenco Ospiti in Canile")
     if not st.session_state.cani:
         st.info("Nessun cane registrato nel sistema.")
     else:
+
         def ottieni_data_entrata(nome_cane):
-            d = st.session_state.cani_dettagli.get(nome_cane, {}).get("data_entrata", "01/01/2000")
+            d = st.session_state.cani_dettagli.get(nome_cane, {}).get(
+                "data_entrata", "01/01/2000"
+            )
             try:
                 return datetime.strptime(d, "%d/%m/%Y")
-            except:
+            except Exception:
                 return datetime(2000, 1, 1)
 
-        cani_ordinati_per_entrata = sorted(st.session_state.cani, key=ottieni_data_entrata)
+        cani_ordinati_per_entrata = sorted(
+            st.session_state.cani, key=ottieni_data_entrata
+        )
 
         for dog in cani_ordinati_per_entrata:
             info_d = st.session_state.cani_dettagli.get(dog, {})
@@ -1724,9 +2243,11 @@ elif menu == "🐶 Cani":
                 with col_s1:
                     st.markdown(f"### 🐾 {dog}")
                     st.markdown(f"• **Sesso:** {sesso_str} | **Taglia:** {taglia_str}")
-                    st.markdown(f"• **Età:** {eta_calcolata} (Nascita: {nascita_str})")
+                    st.markdown(
+                        f"• **Età:** {eta_calcolata} (Nascita: {nascita_str})"
+                    )
                     st.markdown(f"• **In canile dal:** `{entrata_str}`")
-                    
+
                     badges = []
                     if is_chiuso:
                         badges.append("🔒 Cane chiuso")
@@ -1734,22 +2255,33 @@ elif menu == "🐶 Cani":
                         badges.append("👥 Cani con gruppo dedicato")
                     if badges:
                         st.markdown(f"• **Stato:** {' | '.join(badges)}")
-                
+
                 with col_s2:
                     if st.session_state.is_admin:
-                        with st.popover(f"🏡 Segna Adottato"):
+                        with st.popover("🏡 Segna Adottato"):
                             st.write(f"Adozione di **{dog}**.")
                             with st.form(key=f"form_adozione_{dog}"):
                                 st.write(f"Data entrata registrata: **{entrata_str}**")
-                                data_uscita = st.date_input("Data adozione (uscita):", value=datetime.now().date(), key=f"uscita_{dog}")
-                                note_adozione = st.text_area("Note / Famiglia (opzionale):", key=f"note_adoz_{dog}")
-                                
-                                btn_conferma_adozione = st.form_submit_button("Conferma e Archivia 🏡")
+                                data_uscita = st.date_input(
+                                    "Data adozione (uscita):",
+                                    value=datetime.now().date(),
+                                    key=f"uscita_{dog}",
+                                )
+                                note_adozione = st.text_area(
+                                    "Note / Famiglia (opzionale):",
+                                    key=f"note_adoz_{dog}",
+                                )
+
+                                btn_conferma_adozione = st.form_submit_button(
+                                    "Conferma e Archivia 🏡"
+                                )
                                 if btn_conferma_adozione:
                                     if dog in st.session_state.cani:
                                         st.session_state.cani.remove(dog)
-                                        db.collection("cani").document("lista").set({"elementi": st.session_state.cani})
-                                    
+                                        db.collection("cani").document("lista").set(
+                                            {"elementi": st.session_state.cani}
+                                        )
+
                                     dati_archivio = {
                                         "nome": dog,
                                         "sesso": sesso_str,
@@ -1758,70 +2290,129 @@ elif menu == "🐶 Cani":
                                         "eta_al_momento": eta_calcolata,
                                         "data_entrata": entrata_str,
                                         "data_uscita": data_uscita.strftime("%d/%m/%Y"),
-                                        "note": note_adozione
+                                        "note": note_adozione,
                                     }
                                     st.session_state.cani_archivio[dog] = dati_archivio
-                                    salva_su_firestore("cani_archivio", dog, dati_archivio)
-                                    
+                                    salva_su_firestore(
+                                        "cani_archivio", dog, dati_archivio
+                                    )
+
                                     st.success(f"Cane '{dog}' archiviato con successo!")
                                     st.rerun()
 
-                        if st.button(f"✏️ Modifica Scheda", key=f"btn_edit_scheda_{dog}"):
-                            st.session_state[f"edit_dog_{dog}"] = not st.session_state.get(f"edit_dog_{dog}", False)
+                        if st.button(
+                            "✏️ Modifica Scheda", key=f"btn_edit_scheda_{dog}"
+                        ):
+                            st.session_state[f"edit_dog_{dog}"] = (
+                                not st.session_state.get(f"edit_dog_{dog}", False)
+                            )
                             st.rerun()
 
-                        with st.popover(f"🗑️ Elimina Cane"):
-                            st.write(f"Vuoi eliminare definitivamente **{dog}** dal sistema?")
-                            if st.button("Conferma Eliminazione 🛑", key=f"conf_del_cane_{dog}"):
+                        with st.popover("🗑️ Elimina Cane"):
+                            st.write(
+                                f"Vuoi eliminare definitivamente **{dog}** dal sistema?"
+                            )
+                            if st.button(
+                                "Conferma Eliminazione 🛑", key=f"conf_del_cane_{dog}"
+                            ):
                                 if dog in st.session_state.cani:
                                     st.session_state.cani.remove(dog)
-                                    db.collection("cani").document("lista").set({"elementi": st.session_state.cani})
+                                    db.collection("cani").document("lista").set(
+                                        {"elementi": st.session_state.cani}
+                                    )
                                 if dog in st.session_state.cani_dettagli:
                                     del st.session_state.cani_dettagli[dog]
                                 elimina_da_firestore("cani_dettagli", dog)
                                 st.success(f"Cane '{dog}' eliminato definitivamente!")
                                 st.rerun()
 
-            if st.session_state.is_admin and st.session_state.get(f"edit_dog_{dog}", False):
+            if st.session_state.is_admin and st.session_state.get(
+                f"edit_dog_{dog}", False
+            ):
                 with st.form(key=f"form_mod_scheda_{dog}"):
                     st.subheader(f"Modifica Scheda di {dog}")
-                    m_sesso = st.selectbox("Sesso:", ["Maschio", "Femmina"], index=0 if sesso_str=="Maschio" else 1, key=f"m_sesso_{dog}")
-                    
+                    m_sesso = st.selectbox(
+                        "Sesso:",
+                        ["Maschio", "Femmina"],
+                        index=0 if sesso_str == "Maschio" else 1,
+                        key=f"m_sesso_{dog}",
+                    )
+
                     try:
                         parti_data = nascita_str.split("/")
                         def_g = int(parti_data[0])
                         def_m = int(parti_data[1])
                         def_a = int(parti_data[2])
-                    except:
+                    except Exception:
                         def_g, def_m, def_a = 1, 1, 2012
 
                     st.markdown("**Data di nascita:**")
                     m_cg, m_cm, m_ca = st.columns(3)
                     with m_cg:
-                        mod_g = st.selectbox("Giorno", list(range(1, 32)), index=def_g-1 if 1 <= def_g <= 31 else 0, key=f"mg_{dog}")
+                        mod_g = st.selectbox(
+                            "Giorno",
+                            list(range(1, 32)),
+                            index=def_g - 1 if 1 <= def_g <= 31 else 0,
+                            key=f"mg_{dog}",
+                        )
                     with m_cm:
-                        mod_m = st.selectbox("Mese", list(range(1, 13)), index=def_m-1 if 1 <= def_m <= 12 else 0, key=f"mm_{dog}")
+                        mod_m = st.selectbox(
+                            "Mese",
+                            list(range(1, 13)),
+                            index=def_m - 1 if 1 <= def_m <= 12 else 0,
+                            key=f"mm_{dog}",
+                        )
                     with m_ca:
                         mod_anni_disp = list(range(datetime.now().year, 2004, -1))
-                        idx_anno = mod_anni_disp.index(def_a) if def_a in mod_anni_disp else 0
-                        mod_a = st.selectbox("Anno", mod_anni_disp, index=idx_anno, key=f"ma_{dog}")
-                    
-                    opzioni_taglie = ["Piccola", "Media-contenuta", "Media", "Media-grande", "Grande"]
-                    idx_taglia = opzioni_taglie.index(taglia_str) if taglia_str in opzioni_taglie else 2
-                    m_taglia = st.selectbox("Taglia:", opzioni_taglie, index=idx_taglia, key=f"m_taglia_{dog}")
-                    
+                        idx_anno = (
+                            mod_anni_disp.index(def_a)
+                            if def_a in mod_anni_disp
+                            else 0
+                        )
+                        mod_a = st.selectbox(
+                            "Anno", mod_anni_disp, index=idx_anno, key=f"ma_{dog}"
+                        )
+
+                    opzioni_taglie = [
+                        "Piccola",
+                        "Media-contenuta",
+                        "Media",
+                        "Media-grande",
+                        "Grande",
+                    ]
+                    idx_taglia = (
+                        opzioni_taglie.index(taglia_str)
+                        if taglia_str in opzioni_taglie
+                        else 2
+                    )
+                    m_taglia = st.selectbox(
+                        "Taglia:", opzioni_taglie, index=idx_taglia, key=f"m_taglia_{dog}"
+                    )
+
                     try:
                         val_ent = datetime.strptime(entrata_str, "%d/%m/%Y").date()
-                    except:
+                    except Exception:
                         val_ent = datetime.now().date()
-                    m_entrata = st.date_input("Data di entrata in canile:", value=val_ent, key=f"m_entrata_{dog}")
-                    
+                    m_entrata = st.date_input(
+                        "Data di entrata in canile:",
+                        value=val_ent,
+                        key=f"m_entrata_{dog}",
+                    )
+
                     st.markdown("---")
                     st.markdown("**⚙️ Impostazioni Gestione & Restrizioni:**")
-                    m_chiuso = st.checkbox("🔒 Cane chiuso", value=is_chiuso, key=f"m_chiuso_{dog}")
-                    m_grup_ded = st.checkbox("👥 Cani con gruppo dedicato", value=is_grup_ded, key=f"m_grup_{dog}")
-                    
-                    btn_salva_mod_scheda = st.form_submit_button("Salva Modifiche Scheda ✅")
+                    m_chiuso = st.checkbox(
+                        "🔒 Cane chiuso", value=is_chiuso, key=f"m_chiuso_{dog}"
+                    )
+                    m_grup_ded = st.checkbox(
+                        "👥 Cani con gruppo dedicato",
+                        value=is_grup_ded,
+                        key=f"m_grup_{dog}",
+                    )
+
+                    btn_salva_mod_scheda = st.form_submit_button(
+                        "Salva Modifiche Scheda ✅"
+                    )
                     if btn_salva_mod_scheda:
                         nuova_data_nascita_str = f"{mod_g:02d}/{mod_m:02d}/{mod_a}"
                         dettagli_aggiornati = {
@@ -1830,7 +2421,7 @@ elif menu == "🐶 Cani":
                             "taglia": m_taglia,
                             "data_entrata": m_entrata.strftime("%d/%m/%Y"),
                             "cane_chiuso": m_chiuso,
-                            "gruppo_dedicato": m_grup_ded
+                            "gruppo_dedicato": m_grup_ded,
                         }
                         st.session_state.cani_dettagli[dog] = dettagli_aggiornati
                         salva_su_firestore("cani_dettagli", dog, dettagli_aggiornati)
@@ -1838,21 +2429,32 @@ elif menu == "🐶 Cani":
                         st.success(f"Scheda di {dog} aggiornata con successo!")
                         st.rerun()
 
+
+# ==============================================================================
+# SEZIONE 5: VOLONTARI (ADMIN)
+# ==============================================================================
 elif menu == "👥 Volontari":
     st.header("Gestione Anagrafica & Abilitazioni Volontari")
 
     if not st.session_state.is_admin:
         st.warning("🔒 Area riservata agli amministratori.")
     else:
-        st.markdown("Aggiungi nuovi volontari o configura le **abilitazioni positive** sui cani chiusi e sui cani con gruppo dedicato per ciascun profilo.")
+        st.markdown(
+            "Aggiungi nuovi volontari o configura le **abilitazioni positive** sui cani chiusi e sui cani con gruppo dedicato per ciascun profilo."
+        )
 
         with st.form("form_aggiungi_volontario_admin"):
             new_vol = st.text_input("Aggiungi manualmente un volontario:")
             btn_add_vol = st.form_submit_button("Aggiungi Volontario ➕")
             if btn_add_vol:
-                if new_vol.strip() and new_vol.strip() not in st.session_state.volontari_db:
+                if (
+                    new_vol.strip()
+                    and new_vol.strip() not in st.session_state.volontari_db
+                ):
                     st.session_state.volontari_db.append(new_vol.strip())
-                    db.collection("volontari").document("lista").set({"elementi": st.session_state.volontari_db})
+                    db.collection("volontari").document("lista").set(
+                        {"elementi": st.session_state.volontari_db}
+                    )
                     st.cache_data.clear()
                     st.success(f"Volontario '{new_vol}' aggiunto con successo!")
                     st.rerun()
@@ -1861,54 +2463,80 @@ elif menu == "👥 Volontari":
 
         st.markdown("---")
         st.subheader("⚙️ Configurazione Abilitazioni per Volontario")
-        
+
         volontari_lista = sorted(list(set(st.session_state.volontari_db)))
         if not volontari_lista:
             st.info("Nessun volontario registrato.")
         else:
-            vol_selezionato_perm = st.selectbox("Seleziona volontario da configurare:", volontari_lista, key="sel_vol_permessi")
-            
+            vol_selezionato_perm = st.selectbox(
+                "Seleziona volontario da configurare:",
+                volontari_lista,
+                key="sel_vol_permessi",
+            )
+
             cani_chiusi_disponibili = [
-                c for c in st.session_state.cani 
+                c
+                for c in st.session_state.cani
                 if st.session_state.cani_dettagli.get(c, {}).get("cane_chiuso", False)
             ]
             cani_gruppo_dedicato_disponibili = [
-                c for c in st.session_state.cani 
-                if st.session_state.cani_dettagli.get(c, {}).get("gruppo_dedicato", False)
+                c
+                for c in st.session_state.cani
+                if st.session_state.cani_dettagli.get(c, {}).get(
+                    "gruppo_dedicato", False
+                )
             ]
-            
+
             permessi_correnti = ottieni_permessi_volontario(vol_selezionato_perm)
-            cani_chiusi_abilitati_attuali = [c for c in permessi_correnti.get("cani_chiusi_abilitati", []) if c in cani_chiusi_disponibili]
-            cani_gruppo_abilitati_attuali = [c for c in permessi_correnti.get("cani_gruppo_dedicato_abilitati", []) if c in cani_gruppo_dedicato_disponibili]
-            
+            cani_chiusi_abilitati_attuali = [
+                c
+                for c in permessi_correnti.get("cani_chiusi_abilitati", [])
+                if c in cani_chiusi_disponibili
+            ]
+            cani_gruppo_abilitati_attuali = [
+                c
+                for c in permessi_correnti.get("cani_gruppo_dedicato_abilitati", [])
+                if c in cani_gruppo_dedicato_disponibili
+            ]
+
             with st.form(f"form_permessi_{vol_selezionato_perm}"):
                 st.markdown(f"**Abilitazioni per: {vol_selezionato_perm}**")
-                
+
                 cani_chiusi_abilitati_scelti = st.pills(
                     "🔒 Cani chiusi ABILITATI alla gestione:",
                     options=cani_chiusi_disponibili,
                     default=cani_chiusi_abilitati_attuali,
                     selection_mode="multi",
-                    key=f"pills_chiusi_{vol_selezionato_perm}"
+                    key=f"pills_chiusi_{vol_selezionato_perm}",
                 )
-                
+
                 cani_gruppo_abilitati_scelti = st.pills(
                     "👥 Cani con gruppo dedicato ABILITATI alla gestione (es. Giada):",
                     options=cani_gruppo_dedicato_disponibili,
                     default=cani_gruppo_abilitati_attuali,
                     selection_mode="multi",
-                    key=f"pills_gruppi_{vol_selezionato_perm}"
+                    key=f"pills_gruppi_{vol_selezionato_perm}",
                 )
-                
-                btn_salva_permessi = st.form_submit_button("Salva Abilitazioni Volontario 💾")
+
+                btn_salva_permessi = st.form_submit_button(
+                    "Salva Abilitazioni Volontario 💾"
+                )
                 if btn_salva_permessi:
                     nuovi_dati_permessi = {
                         "cani_chiusi_abilitati": cani_chiusi_abilitati_scelti,
-                        "cani_gruppo_dedicato_abilitati": cani_gruppo_abilitati_scelti
+                        "cani_gruppo_dedicato_abilitati": cani_gruppo_abilitati_scelti,
                     }
-                    st.session_state.volontari_permessi[vol_selezionato_perm] = nuovi_dati_permessi
-                    salva_su_firestore("volontari_permessi", vol_selezionato_perm, nuovi_dati_permessi)
-                    st.success(f"Abilitazioni aggiornate con successo per {vol_selezionato_perm}!")
+                    st.session_state.volontari_permessi[
+                        vol_selezionato_perm
+                    ] = nuovi_dati_permessi
+                    salva_su_firestore(
+                        "volontari_permessi",
+                        vol_selezionato_perm,
+                        nuovi_dati_permessi,
+                    )
+                    st.success(
+                        f"Abilitazioni aggiornate con successo per {vol_selezionato_perm}!"
+                    )
                     st.rerun()
 
             st.markdown("---")
@@ -1919,18 +2547,24 @@ elif menu == "👥 Volontari":
                     p_vol = ottieni_permessi_volontario(vol)
                     info_stato = []
                     if p_vol.get("cani_chiusi_abilitati"):
-                        info_stato.append(f"Cani chiusi abilitati: {', '.join(p_vol['cani_chiusi_abilitati'])}")
+                        info_stato.append(
+                            f"Cani chiusi abilitati: {', '.join(p_vol['cani_chiusi_abilitati'])}"
+                        )
                     if p_vol.get("cani_gruppo_dedicato_abilitati"):
-                        info_stato.append(f"Gruppo dedicato abilitati: {', '.join(p_vol['cani_gruppo_dedicato_abilitati'])}")
-                    
-                    dettagli_str = f" ({' | '.join(info_stato)})" if info_stato else " ()"
+                        info_stato.append(
+                            f"Gruppo dedicato abilitati: {', '.join(p_vol['cani_gruppo_dedicato_abilitati'])}"
+                        )
+
+                    dettagli_str = f" ({' | '.join(info_stato)})" if info_stato else ""
                     st.write(f"👤 **{vol}**{dettagli_str}")
                 with col_v2:
                     with st.popover("Elimina", key=f"pop_del_vol_{vol}"):
                         st.write(f"Confermi l'eliminazione di {vol}?")
                         if st.button("Sì, elimina", key=f"conf_del_vol_{vol}"):
                             st.session_state.volontari_db.remove(vol)
-                            db.collection("volontari").document("lista").set({"elementi": st.session_state.volontari_db})
+                            db.collection("volontari").document("lista").set(
+                                {"elementi": st.session_state.volontari_db}
+                            )
                             if vol in st.session_state.volontari_permessi:
                                 del st.session_state.volontari_permessi[vol]
                                 elimina_da_firestore("volontari_permessi", vol)
@@ -1938,12 +2572,16 @@ elif menu == "👥 Volontari":
                             st.success(f"Volontario '{vol}' eliminato.")
                             st.rerun()
 
+
+# ==============================================================================
+# SEZIONE 6: ARCHIVIO CANI ADOTTATI
+# ==============================================================================
 elif menu == "🏡 Archivio Cani Adottati":
     st.header("🏡 Archivio Cani Adottati")
     st.markdown("Elenco dei cani adottati con relative schede e date storiche.")
-    
+
     archivio_corrente = carica_da_firestore_live("cani_archivio", {})
-    
+
     if not archivio_corrente:
         st.info("Nessun cane presente nell'archivio adozioni.")
     else:
@@ -1964,7 +2602,7 @@ elif menu == "🏡 Archivio Cani Adottati":
                 with col_ar2:
                     st.markdown(f"• **Entrata in canile:** `{s_ent}`")
                     st.markdown(f"• **Data adozione (Uscita):** `{s_usc}`")
-                
+
                 if s_note:
                     st.info(f"📝 **Note adozione / Famiglia:** {s_note}")
 
@@ -1975,16 +2613,22 @@ elif menu == "🏡 Archivio Cani Adottati":
                             cani_prima_ripristino = list(st.session_state.cani)
                             if nome_c not in st.session_state.cani:
                                 st.session_state.cani.append(nome_c)
-                                db.collection("cani").document("lista").set({"elementi": st.session_state.cani})
-                            
+                                db.collection("cani").document("lista").set(
+                                    {"elementi": st.session_state.cani}
+                                )
+
                             dettagli_ripristinati = {
                                 "sesso": s_sesso,
                                 "data_nascita": s_nas,
                                 "taglia": s_taglia,
-                                "data_entrata": s_ent
+                                "data_entrata": s_ent,
                             }
-                            st.session_state.cani_dettagli[nome_c] = dettagli_ripristinati
-                            salva_su_firestore("cani_dettagli", nome_c, dettagli_ripristinati)
+                            st.session_state.cani_dettagli[
+                                nome_c
+                            ] = dettagli_ripristinati
+                            salva_su_firestore(
+                                "cani_dettagli", nome_c, dettagli_ripristinati
+                            )
 
                             propaga_nuovo_cane_ai_turni_futuri(
                                 nome_c, dettagli_ripristinati, cani_prima_ripristino
@@ -1992,24 +2636,36 @@ elif menu == "🏡 Archivio Cani Adottati":
 
                             del archivio_corrente[nome_c]
                             elimina_da_firestore("cani_archivio", nome_c)
-                            
-                            st.success(f"Cane '{nome_c}' ripristinato tra gli ospiti attivi del canile!")
+
+                            st.success(
+                                f"Cane '{nome_c}' ripristinato tra gli ospiti attivi del canile!"
+                            )
                             st.rerun()
 
                     with col_act2:
-                        with st.popover(f"🗑️ Elimina Definitivamente"):
-                            st.write(f"Eliminare per sempre il record di **{nome_c}**?")
-                            if st.button("Conferma Eliminazione 🛑", key=f"btn_del_arch_{nome_c}"):
+                        with st.popover("🗑️ Elimina Definitivamente"):
+                            st.write(
+                                f"Eliminare per sempre il record di **{nome_c}**?"
+                            )
+                            if st.button(
+                                "Conferma Eliminazione 🛑", key=f"btn_del_arch_{nome_c}"
+                            ):
                                 del archivio_corrente[nome_c]
                                 elimina_da_firestore("cani_archivio", nome_c)
-                                st.success(f"Record di {nome_c} eliminato dall'archivio.")
+                                st.success(
+                                    f"Record di {nome_c} eliminato dall'archivio."
+                                )
                                 st.rerun()
 
+
+# ==============================================================================
+# SEZIONE 7: STATISTICHE
+# ==============================================================================
 elif menu == "📊 Statistiche":
     st.header("📊 Statistiche Uscite Cani")
-    
+
     tutti_i_turni = carica_turni_normalizzati()
-    
+
     settimane_map_stat = {}
     for t in tutti_i_turni:
         s_chiave = t.get("settimana_chiave", t.get("settimana"))
@@ -2024,22 +2680,31 @@ elif menu == "📊 Statistiche":
     scelta_chiave_stat = st.selectbox(
         "Seleziona settimana da analizzare:",
         options=list(settimane_map_stat.keys()),
-        format_func=lambda x: settimane_map_stat.get(x, x)
+        format_func=lambda x: settimane_map_stat.get(x, x),
     )
 
     turni_stat = [
-        t for t in tutti_i_turni if t.get("settimana_chiave", t.get("settimana")) == scelta_chiave_stat
+        t
+        for t in tutti_i_turni
+        if t.get("settimana_chiave", t.get("settimana")) == scelta_chiave_stat
     ]
 
     uscite_per_cane = {cane: 0 for cane in st.session_state.cani}
     giorni_settimana = [
-        "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"
+        "Lunedì",
+        "Martedì",
+        "Mercoledì",
+        "Giovedì",
+        "Venerdì",
+        "Sabato",
+        "Domenica",
     ]
 
     for giorno in giorni_settimana:
         for fascia in ["Mattina", "Pomeriggio"]:
             turni_fascia = [
-                t for t in turni_stat
+                t
+                for t in turni_stat
                 if t.get("giorno") == giorno and t.get("fascia") == fascia
             ]
             cani_in_questa_fascia = set()
@@ -2083,14 +2748,22 @@ elif menu == "📊 Statistiche":
 
         with col_tabella:
             st.subheader("📋 Tabella Dati")
-            df_tabella = pd.DataFrame(
-                list(uscite_per_cane.items()), columns=["Cane", "Uscite"]
-            ).sort_values(by="Uscite", ascending=False).reset_index(drop=True)
+            df_tabella = (
+                pd.DataFrame(
+                    list(uscite_per_cane.items()), columns=["Cane", "Uscite"]
+                )
+                .sort_values(by="Uscite", ascending=False)
+                .reset_index(drop=True)
+            )
             st.dataframe(df_tabella, use_container_width=True)
 
+
+# ==============================================================================
+# SEZIONE 8: ARCHIVIO STORICO
+# ==============================================================================
 elif menu in ["📚 Archivio", "📚 Archivio Settimane"]:
     st.header("📚 Archivio Storico delle Settimane Passate")
-    
+
     tutti_i_turni = carica_turni_normalizzati()
 
     if not tutti_i_turni:
@@ -2098,50 +2771,72 @@ elif menu in ["📚 Archivio", "📚 Archivio Settimane"]:
     else:
         oggi = datetime.now(tz_italia).date()
         inizio_default = oggi - timedelta(days=7)
-        
+
         range_date = st.date_input(
             "📅 Seleziona il periodo da controllare:",
             value=(inizio_default, oggi),
-            format="DD/MM/YYYY"
+            format="DD/MM/YYYY",
         )
-        
+
         if isinstance(range_date, tuple) and len(range_date) == 2:
             data_inizio, data_fine = range_date
-            
+
             turni_storico = []
             for t in tutti_i_turni:
                 s_chiave = t.get("settimana_chiave", "")
                 try:
                     anno_str, sett_str = s_chiave.split("-W")
-                    lunedi_rif = datetime.fromisocalendar(int(anno_str), int(sett_str), 1).date()
-                    
-                    giorni_offset = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"].index(t["giorno"])
+                    lunedi_rif = datetime.fromisocalendar(
+                        int(anno_str), int(sett_str), 1
+                    ).date()
+
+                    giorni_offset = [
+                        "Lunedì",
+                        "Martedì",
+                        "Mercoledì",
+                        "Giovedì",
+                        "Venerdì",
+                        "Sabato",
+                        "Domenica",
+                    ].index(t["giorno"])
                     data_turno = lunedi_rif + timedelta(days=giorni_offset)
-                    
+
                     if data_inizio <= data_turno <= data_fine:
                         turni_storico.append((data_turno, t))
-                except:
+                except Exception:
                     continue
 
             if not turni_storico:
                 st.warning("Nessun turno trovato nel periodo selezionato.")
             else:
                 turni_storico.sort(key=lambda x: x[0], reverse=True)
-                
+
                 data_corrente_mostrata = None
-                
+
                 for data_turno, t in turni_storico:
                     if data_turno != data_corrente_mostrata:
-                        st.markdown(f"## 📌 {t['giorno']} ({data_turno.strftime('%d/%m/%Y')})")
+                        st.markdown(
+                            f"## 📌 {t['giorno']} ({data_turno.strftime('%d/%m/%Y')})"
+                        )
                         data_corrente_mostrata = data_turno
-                        
-                    cani_str = ", ".join(t["cani_fatti"]) if t.get("cani_fatti") else "🧹 Pulizie / LPU"
+
+                    cani_str = (
+                        ", ".join(t["cani_fatti"])
+                        if t.get("cani_fatti")
+                        else "🧹 Pulizie / LPU"
+                    )
                     orario_mostra_arch = formatta_orario_mostra(t)
                     badge_cont_arch = formatta_badge_continuato(t)
-                    st.write(f"• **{t['volontario']}** ({t['fascia']}, {orario_mostra_arch}){badge_cont_arch} - {cani_str}")
-                    
+                    st.write(
+                        f"• **{t['volontario']}** ({t['fascia']}, {orario_mostra_arch}){badge_cont_arch} - {cani_str}"
+                    )
+
                 st.markdown("---")
 
+
+# ==============================================================================
+# SEZIONE 9: GESTIONE LPU (ADMIN)
+# ==============================================================================
 elif menu == "🛠️ Gestione LPU (Admin)":
     st.header("🛠️ Gestione Lavori Socialmente Utili (LPU)")
 
@@ -2188,7 +2883,11 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                                 "ore_totali"
                             ] = float(ore_totali_obbligatorie)
 
-                        salva_su_firestore("lpu_data", nome_pulito, st.session_state.lpu_data[nome_pulito])
+                        salva_su_firestore(
+                            "lpu_data",
+                            nome_pulito,
+                            st.session_state.lpu_data[nome_pulito],
+                        )
                         st.success(f"LPU '{nome_lpu}' salvato con successo!")
                         st.rerun()
 
@@ -2244,13 +2943,14 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                 )
             else:
                 with st.form("form_turno_lpu"):
-                    lpu_scelto = st.selectbox(
-                        "Seleziona LPU:", lpu_nomi_disponibili
-                    )
-                    
+                    lpu_scelto = st.selectbox("Seleziona LPU:", lpu_nomi_disponibili)
+
                     if is_weekend_o_venerdi_sera:
                         opzioni_lpu_labels = [label_corr, label_pros]
-                        opzioni_lpu_chiavi = {label_corr: chiave_corr, label_pros: chiave_pros}
+                        opzioni_lpu_chiavi = {
+                            label_corr: chiave_corr,
+                            label_pros: chiave_pros,
+                        }
                     else:
                         opzioni_lpu_labels = [label_corr]
                         opzioni_lpu_chiavi = {label_corr: chiave_corr}
@@ -2263,7 +2963,13 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                     giorno_lpu = st.selectbox(
                         "Giorno:",
                         [
-                            "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica",
+                            "Lunedì",
+                            "Martedì",
+                            "Mercoledì",
+                            "Giovedì",
+                            "Venerdì",
+                            "Sabato",
+                            "Domenica",
                         ],
                         key="g_lpu",
                     )
@@ -2292,7 +2998,11 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                         step=0.5,
                     )
 
-                    nota_lpu = st.text_area("Note / Attività di pulizia:", value="Pulizie generali struttura", key="note_lpu_in")
+                    nota_lpu = st.text_area(
+                        "Note / Attività di pulizia:",
+                        value="Pulizie generali struttura",
+                        key="note_lpu_in",
+                    )
 
                     btn_registra_turno_lpu = st.form_submit_button(
                         "Assegna Turno e Aggiorna Ore 🚀"
@@ -2313,10 +3023,14 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                         st.session_state.turni_lpu.append(nuovo_t_lpu)
                         salva_su_firestore("turni_lpu", id_univoco, nuovo_t_lpu)
 
-                        st.session_state.lpu_data[lpu_scelto][
-                            "ore_fatte"
-                        ] += float(ore_svolte_val)
-                        salva_su_firestore("lpu_data", lpu_scelto, st.session_state.lpu_data[lpu_scelto])
+                        st.session_state.lpu_data[lpu_scelto]["ore_fatte"] += float(
+                            ore_svolte_val
+                        )
+                        salva_su_firestore(
+                            "lpu_data",
+                            lpu_scelto,
+                            st.session_state.lpu_data[lpu_scelto],
+                        )
 
                         turno_generale_equivalente = {
                             "id": f"lpu_{id_univoco}",
@@ -2331,7 +3045,9 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                                 f"[LPU - Pulizie / {ore_svolte_val}h] {nota_lpu}"
                             ),
                         }
-                        salva_su_firestore("turni", f"lpu_{id_univoco}", turno_generale_equivalente)
+                        salva_su_firestore(
+                            "turni", f"lpu_{id_univoco}", turno_generale_equivalente
+                        )
 
                         st.success(
                             f"Turno registrato per {lpu_scelto}! Aggiunte"
@@ -2375,20 +3091,22 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                             ore_da_stornare = tl.get("ore", 0.0)
 
                             if nome_lpu_riferimento in st.session_state.lpu_data:
-                                st.session_state.lpu_data[
-                                    nome_lpu_riferimento
-                                ]["ore_fatte"] = max(
+                                st.session_state.lpu_data[nome_lpu_riferimento][
+                                    "ore_fatte"
+                                ] = max(
                                     0.0,
-                                    st.session_state.lpu_data[
-                                        nome_lpu_riferimento
-                                    ]["ore_fatte"]
+                                    st.session_state.lpu_data[nome_lpu_riferimento][
+                                        "ore_fatte"
+                                    ]
                                     - ore_da_stornare,
                                 )
                                 salva_su_firestore(
-                                    "lpu_data", nome_lpu_riferimento, st.session_state.lpu_data[nome_lpu_riferimento]
+                                    "lpu_data",
+                                    nome_lpu_riferimento,
+                                    st.session_state.lpu_data[nome_lpu_riferimento],
                                 )
 
-                            elimina_da_firestore("turni_lpu", tl['id'])
+                            elimina_da_firestore("turni_lpu", tl["id"])
                             elimina_da_firestore("turni", f"lpu_{tl['id']}")
 
                             st.success(
@@ -2423,23 +3141,27 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                                     "id": tl["id"],
                                     "lpu": tl["lpu"],
                                     "settimana": tl["settimana"],
-                                    "settimana_chiave": tl.get("settimana_chiave", chiave_corr),
+                                    "settimana_chiave": tl.get(
+                                        "settimana_chiave", chiave_corr
+                                    ),
                                     "giorno": tl["giorno"],
                                     "fascia": tl["fascia"],
                                     "orario": tl["orario"],
                                     "ore": float(nuove_ore_val),
-                                    "note": nuove_note_val
+                                    "note": nuove_note_val,
                                 }
-                                salva_su_firestore("turni_lpu", tl["id"], tl_aggiornato)
+                                salva_su_firestore(
+                                    "turni_lpu", tl["id"], tl_aggiornato
+                                )
 
                                 nome_lpu_riferimento = tl.get("lpu")
                                 if (
                                     nome_lpu_riferimento
                                     in st.session_state.lpu_data
                                 ):
-                                    st.session_state.lpu_data[
-                                        nome_lpu_riferimento
-                                    ]["ore_fatte"] = max(
+                                    st.session_state.lpu_data[nome_lpu_riferimento][
+                                        "ore_fatte"
+                                    ] = max(
                                         0.0,
                                         st.session_state.lpu_data[
                                             nome_lpu_riferimento
@@ -2447,21 +3169,38 @@ elif menu == "🛠️ Gestione LPU (Admin)":
                                         + differenza_ore,
                                     )
                                     salva_su_firestore(
-                                        "lpu_data", nome_lpu_riferimento, st.session_state.lpu_data[nome_lpu_riferimento]
+                                        "lpu_data",
+                                        nome_lpu_riferimento,
+                                        st.session_state.lpu_data[
+                                            nome_lpu_riferimento
+                                        ],
                                     )
 
-                                turno_gen_esistente = carica_da_firestore_live("turni", [])
-                                turno_gen_trovato = next((item for item in turno_gen_esistente if item.get("id") == f"lpu_{tl['id']}"), None)
+                                turno_gen_esistente = carica_da_firestore_live(
+                                    "turni", []
+                                )
+                                turno_gen_trovato = next(
+                                    (
+                                        item
+                                        for item in turno_gen_esistente
+                                        if item.get("id") == f"lpu_{tl['id']}"
+                                    ),
+                                    None,
+                                )
                                 if turno_gen_trovato:
-                                    turno_gen_trovato["note"] = f"[LPU - Pulizie / {nuove_ore_val}h] {nuove_note_val}"
-                                    salva_su_firestore("turni", f"lpu_{tl['id']}", turno_gen_trovato)
+                                    turno_gen_trovato["note"] = (
+                                        f"[LPU - Pulizie / {nuove_ore_val}h] {nuove_note_val}"
+                                    )
+                                    salva_su_firestore(
+                                        "turni",
+                                        f"lpu_{tl['id']}",
+                                        turno_gen_trovato,
+                                    )
 
                                 st.session_state[
                                     f"editing_lpu_{tl['id']}"
                                 ] = False
-                                st.success(
-                                    "Turno LPU modificato con successo!"
-                                )
+                                st.success("Turno LPU modificato con successo!")
                                 st.rerun()
 
                     st.markdown("---")
