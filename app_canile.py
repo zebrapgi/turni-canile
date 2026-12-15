@@ -713,16 +713,17 @@ def propaga_nuovo_cane_ai_turni_futuri(
     return turni_aggiornati_count
 
 
-# --- INTERCETTAZIONE CLICK SUL NOME DEL CANE IN PANORAMICA (QUERY PARAMS) ---
+# --- INTERCETTAZIONE CLICK SUL NOME DEL CANE IN PANORAMICA (SOLO ADMIN) ---
 if "ed_cane" in st.query_params:
-    st.session_state["pending_ed_dialog"] = {
-        "cane": st.query_params.get("ed_cane", ""),
-        "sett": st.query_params.get("ed_sett", chiave_corr),
-        "giorno": st.query_params.get("ed_g", ""),
-        "fascia": st.query_params.get("ed_f", ""),
-    }
+    if st.session_state.get("is_admin", False):
+        st.session_state["pending_ed_dialog"] = {
+            "cane": st.query_params.get("ed_cane", ""),
+            "sett": st.query_params.get("ed_sett", chiave_corr),
+            "giorno": st.query_params.get("ed_g", ""),
+            "fascia": st.query_params.get("ed_f", ""),
+        }
+        st.session_state["nav_jump_menu"] = "👀 Panoramica"
     st.query_params.clear()
-    st.session_state["nav_jump_menu"] = "👀 Panoramica"
 
 
 # --- GESTIONE NAVIGAZIONE RAPIDA DA PANORAMICA A EDUCATRICE ---
@@ -846,6 +847,8 @@ with st.sidebar:
 
             if st.button("🔒 Esci Admin", key="esci_admin_side"):
                 st.session_state.is_admin = False
+                if st.session_state.get("menu_nav_corrente") == "🎓 Cani Chiusi / Gruppo":
+                    st.session_state["menu_nav_corrente"] = "📅 Inserisci"
                 st.rerun()
 
 # --- INTESTAZIONE PRINCIPALE PULITA ---
@@ -922,7 +925,6 @@ else:
     opzioni_principali = [
         "📅 Inserisci",
         "👀 Panoramica",
-        "🎓 Cani Chiusi / Gruppo",
         "🐶 Cani",
         "📁 Altro",
     ]
@@ -1626,80 +1628,80 @@ if menu == "📅 Inserisci":
 elif menu == "👀 Panoramica":
     st.header("Gestione Turni e Copertura")
 
-    # --- FINESTRELLA RAPIDA PIANIFICAZIONE CANE CHIUSO / GRUPPO ---
-    @st.dialog("🎓 Dettagli Pianificazione")
-    def modale_info_educatrice_cane(cane_nome, sett_chiave_rif, giorno_rif, fascia_rif):
-        pian_db_mod = st.session_state.pianificazione_educatrice
-        if not isinstance(pian_db_mod, dict):
-            pian_db_mod = {}
+    # --- FINESTRELLA RAPIDA PIANIFICAZIONE CANE CHIUSO / GRUPPO (SOLO ADMIN) ---
+    if st.session_state.is_admin:
+        @st.dialog("🎓 Dettagli Pianificazione")
+        def modale_info_educatrice_cane(cane_nome, sett_chiave_rif, giorno_rif, fascia_rif):
+            pian_db_mod = st.session_state.pianificazione_educatrice
+            if not isinstance(pian_db_mod, dict):
+                pian_db_mod = {}
 
-        doc_id = f"{sett_chiave_rif}_{cane_nome}"
-        dati_doc = pian_db_mod.get(doc_id, {})
-        assegnazioni = (
-            dati_doc.get("assegnazioni", {}) if isinstance(dati_doc, dict) else {}
-        )
-        nota_sett = (
-            dati_doc.get("nota_settimana", "") if isinstance(dati_doc, dict) else ""
-        )
-
-        slot_key = f"{giorno_rif}_{fascia_rif}"
-        val_slot = assegnazioni.get(slot_key, {})
-        persone_slot, att_slot, att_libera_slot = parsa_slot_educatrice(val_slot)
-
-        st.markdown(f"### 🐾 {cane_nome}")
-        st.caption(f"📅 **{giorno_rif}** — {fascia_rif}")
-
-        emoji_att, testo_att = descrivi_attivita_slot(att_slot, att_libera_slot)
-        ha_persone = len(persone_slot) > 0
-        ha_att = bool(testo_att)
-
-        if ha_persone or ha_att:
-            stile = ATTIVITA_EDUCATRICE_MAP.get(
-                att_slot, ATTIVITA_EDUCATRICE_MAP["— Nessuna specifica —"]
+            doc_id = f"{sett_chiave_rif}_{cane_nome}"
+            dati_doc = pian_db_mod.get(doc_id, {})
+            assegnazioni = (
+                dati_doc.get("assegnazioni", {}) if isinstance(dati_doc, dict) else {}
             )
-            righe = []
-            if ha_att:
-                righe.append(f"<b>{emoji_att} {testo_att}</b>".strip())
-            if ha_persone:
-                righe.append(f"👉 <b>{', '.join(persone_slot)}</b>")
-
-            st.markdown(
-                f"""
-                <div style="background:{stile['bg']}; color:{stile['text']}; border-left:5px solid {stile['border']}; padding:12px 14px; border-radius:8px; font-size:1.05rem; margin:8px 0; line-height:1.5;">
-                    {'<br>'.join(righe)}
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        else:
-            st.info(
-                "Nessuna persona o attività specifica assegnata per questo turno."
+            nota_sett = (
+                dati_doc.get("nota_settimana", "") if isinstance(dati_doc, dict) else ""
             )
 
-        if nota_sett:
-            st.info(f"📝 **Nota settimana:** {nota_sett}")
+            slot_key = f"{giorno_rif}_{fascia_rif}"
+            val_slot = assegnazioni.get(slot_key, {})
+            persone_slot, att_slot, att_libera_slot = parsa_slot_educatrice(val_slot)
 
-        if st.button(
-            f"Apri scheda completa di {cane_nome} ➡️",
-            type="primary",
-            use_container_width=True,
-            key=f"btn_jump_ed_{cane_nome}_{giorno_rif}_{fascia_rif}",
-        ):
-            st.session_state["jump_ed_sett"] = sett_chiave_rif
-            st.session_state["jump_ed_cane"] = cane_nome
-            st.session_state["nav_jump_menu"] = "🎓 Cani Chiusi / Gruppo"
-            st.rerun()
+            st.markdown(f"### 🐾 {cane_nome}")
+            st.caption(f"📅 **{giorno_rif}** — {fascia_rif}")
 
-    # Apri subito la finestrella se l'utente ha cliccato un nome cane inline
-    if "pending_ed_dialog" in st.session_state:
-        dati_pending = st.session_state.pop("pending_ed_dialog")
-        if dati_pending.get("cane"):
-            modale_info_educatrice_cane(
-                dati_pending["cane"],
-                dati_pending["sett"],
-                dati_pending["giorno"],
-                dati_pending["fascia"],
-            )
+            emoji_att, testo_att = descrivi_attivita_slot(att_slot, att_libera_slot)
+            ha_persone = len(persone_slot) > 0
+            ha_att = bool(testo_att)
+
+            if ha_persone or ha_att:
+                stile = ATTIVITA_EDUCATRICE_MAP.get(
+                    att_slot, ATTIVITA_EDUCATRICE_MAP["— Nessuna specifica —"]
+                )
+                righe = []
+                if ha_att:
+                    righe.append(f"<b>{emoji_att} {testo_att}</b>".strip())
+                if ha_persone:
+                    righe.append(f"👉 <b>{', '.join(persone_slot)}</b>")
+
+                st.markdown(
+                    f"""
+                    <div style="background:{stile['bg']}; color:{stile['text']}; border-left:5px solid {stile['border']}; padding:12px 14px; border-radius:8px; font-size:1.05rem; margin:8px 0; line-height:1.5;">
+                        {'<br>'.join(righe)}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.info(
+                    "Nessuna persona o attività specifica assegnata per questo turno."
+                )
+
+            if nota_sett:
+                st.info(f"📝 **Nota settimana:** {nota_sett}")
+
+            if st.button(
+                f"Apri scheda completa di {cane_nome} ➡️",
+                type="primary",
+                use_container_width=True,
+                key=f"btn_jump_ed_{cane_nome}_{giorno_rif}_{fascia_rif}",
+            ):
+                st.session_state["jump_ed_sett"] = sett_chiave_rif
+                st.session_state["jump_ed_cane"] = cane_nome
+                st.session_state["nav_jump_menu"] = "🎓 Cani Chiusi / Gruppo"
+                st.rerun()
+
+        if "pending_ed_dialog" in st.session_state:
+            dati_pending = st.session_state.pop("pending_ed_dialog")
+            if dati_pending.get("cane"):
+                modale_info_educatrice_cane(
+                    dati_pending["cane"],
+                    dati_pending["sett"],
+                    dati_pending["giorno"],
+                    dati_pending["fascia"],
+                )
 
     # --- FINESTRA MODALE PER MODIFICA TOTALE DEL TURNO ---
     @st.dialog("✏️ Modifica Completa Turno", width="large")
@@ -2125,6 +2127,9 @@ elif menu == "👀 Panoramica":
                             pian_db_pan = {}
 
                         def formatta_cane_inline(nome_cane_item):
+                            if not st.session_state.is_admin:
+                                return nome_cane_item
+
                             det_c = st.session_state.cani_dettagli.get(
                                 nome_cane_item, {}
                             )
@@ -2352,257 +2357,220 @@ elif menu == "👀 Panoramica":
 
 elif menu == "🎓 Cani Chiusi / Gruppo":
     st.header("🎓 Pianificazione Cani Chiusi & Gruppo Dedicato")
-    st.markdown(
-        "Seleziona uno o più cani qui sotto: puoi scegliere **0, 1 o più persone** tra i volontari abilitati in turno e indicare (se serve) un'attività predefinita o libera."
-    )
 
-    puo_modificare_educatrice = bool(
-        st.session_state.is_admin or st.session_state.is_educatrice
-    )
-
-    with st.expander(
-        "🔐 Accesso Modifica", expanded=not puo_modificare_educatrice
-    ):
-        if st.session_state.is_admin:
-            st.success(
-                "🔓 Accesso attivo tramite **Area Admin** (puoi modificare la pianificazione)."
-            )
-        elif not st.session_state.is_educatrice:
-            pwd_educatrice_attesa = st.secrets.get(
-                "EDUCATRICE_PASSWORD", st.secrets.get("ADMIN_PASSWORD", "educatrice")
-            )
-            with st.form("form_login_educatrice"):
-                pwd_ed_input = st.text_input(
-                    "Password:",
-                    type="password",
-                    key="pwd_educatrice_input",
-                )
-                btn_ed_login = st.form_submit_button("Sblocca Modifica")
-                if btn_ed_login:
-                    if pwd_ed_input == pwd_educatrice_attesa:
-                        st.session_state.is_educatrice = True
-                        st.success("Modalità modifica sbloccata!")
-                        st.rerun()
-                    else:
-                        st.error("Password non valida.")
-        else:
-            st.success(
-                "🔓 Modalità **Modifica** attiva: puoi assegnare volontari e attività."
-            )
-            if st.button("🔒 Blocca Modifica", key="btn_blocca_educatrice"):
-                st.session_state.is_educatrice = False
-                st.rerun()
-
-    st.markdown(
-        """
-        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-            <span style="background:#DCFCE7; color:#14532D; border:1px solid #22C55E; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟢 Passeggiata</span>
-            <span style="background:#DBEAFE; color:#1E3A8A; border:1px solid #3B82F6; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🔵 Sgambo</span>
-            <span style="background:#FEF9C3; color:#713F12; border:1px solid #EAB308; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟡 Solo box</span>
-            <span style="background:#F3E8FF; color:#581C87; border:1px solid #A855F7; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟣 Inserimento</span>
-            <span style="background:#FFEDD5; color:#7C2D12; border:1px solid #F97316; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟠 Altro (testo libero)</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown("---")
-
-    tutti_turni_per_chiavi = carica_turni_normalizzati()
-    pianificazione_db = st.session_state.pianificazione_educatrice
-    if not isinstance(pianificazione_db, dict):
-        pianificazione_db = {}
-
-    chiavi_settimane_trovate = {chiave_corr}
-    if is_weekend_o_venerdi_sera:
-        chiavi_settimane_trovate.add(chiave_pros)
-
-    for t_w in tutti_turni_per_chiavi:
-        cw = t_w.get("settimana_chiave", "")
-        if cw and "-W" in cw:
-            chiavi_settimane_trovate.add(cw)
-
-    for doc_p in pianificazione_db.values():
-        if isinstance(doc_p, dict):
-            cw_p = doc_p.get("settimana_chiave", "")
-            if cw_p and "-W" in cw_p:
-                chiavi_settimane_trovate.add(cw_p)
-
-    altre_settimane = sorted(
-        [c for c in chiavi_settimane_trovate if c not in (chiave_corr, chiave_pros)],
-        reverse=True,
-    )
-    lista_ordinata_chiavi_w = []
-    if chiave_pros in chiavi_settimane_trovate:
-        lista_ordinata_chiavi_w.append(chiave_pros)
-    lista_ordinata_chiavi_w.append(chiave_corr)
-    lista_ordinata_chiavi_w.extend(altre_settimane)
-
-    # Gestione eventuale salto rapido dalla Panoramica
-    if (
-        "jump_ed_sett" in st.session_state
-        and st.session_state["jump_ed_sett"] in lista_ordinata_chiavi_w
-    ):
-        st.session_state["sel_sett_educatrice_storico"] = st.session_state.pop(
-            "jump_ed_sett"
-        )
-    elif (
-        "sel_sett_educatrice_storico" not in st.session_state
-        or st.session_state["sel_sett_educatrice_storico"]
-        not in lista_ordinata_chiavi_w
-    ):
-        st.session_state["sel_sett_educatrice_storico"] = chiave_corr
-
-    sett_ed_chiave = st.selectbox(
-        "📅 Settimana (Corrente, Prossima o Storico):",
-        options=lista_ordinata_chiavi_w,
-        format_func=formatta_label_da_chiave_settimana,
-        key="sel_sett_educatrice_storico",
-    )
-
-    cani_speciali = [
-        c
-        for c in st.session_state.cani
-        if st.session_state.cani_dettagli.get(c, {}).get("cane_chiuso", False)
-        or st.session_state.cani_dettagli.get(c, {}).get("gruppo_dedicato", False)
-    ]
-
-    if not cani_speciali:
-        st.info(
-            "Nessun cane è attualmente impostato come **🔒 Cane chiuso** o **👥 Cani con gruppo dedicato** nella scheda Cani."
-        )
+    if not st.session_state.is_admin:
+        st.warning("🔒 Sezione visibile e gestibile solo in Area Admin.")
     else:
-        if "jump_ed_cane" in st.session_state:
-            cane_jump = st.session_state.pop("jump_ed_cane")
-            if cane_jump in cani_speciali:
-                st.session_state["pills_filtro_cani_educatrice"] = [cane_jump]
-
-        cani_da_mostrare = st.pills(
-            "🐾 Seleziona i cani da visualizzare / pianificare:",
-            options=cani_speciali,
-            selection_mode="multi",
-            key="pills_filtro_cani_educatrice",
+        st.markdown(
+            "Seleziona uno o più cani qui sotto: puoi scegliere **0, 1 o più persone** tra i volontari abilitati in turno e indicare (se serve) un'attività predefinita o libera."
         )
 
-        if sett_ed_chiave not in (chiave_corr, chiave_pros):
-            st.info(
-                f"📚 Stai consultando lo **storico** della settimana `{sett_ed_chiave}`."
-            )
+        puo_modificare_educatrice = True
 
-        if not cani_da_mostrare:
+        st.markdown(
+            """
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                <span style="background:#DCFCE7; color:#14532D; border:1px solid #22C55E; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟢 Passeggiata</span>
+                <span style="background:#DBEAFE; color:#1E3A8A; border:1px solid #3B82F6; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🔵 Sgambo</span>
+                <span style="background:#FEF9C3; color:#713F12; border:1px solid #EAB308; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟡 Solo box</span>
+                <span style="background:#F3E8FF; color:#581C87; border:1px solid #A855F7; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟣 Inserimento</span>
+                <span style="background:#FFEDD5; color:#7C2D12; border:1px solid #F97316; padding:5px 12px; border-radius:14px; font-size:0.95rem; font-weight:600;">🟠 Altro (testo libero)</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown("---")
+
+        tutti_turni_per_chiavi = carica_turni_normalizzati()
+        pianificazione_db = st.session_state.pianificazione_educatrice
+        if not isinstance(pianificazione_db, dict):
+            pianificazione_db = {}
+
+        chiavi_settimane_trovate = {chiave_corr}
+        if is_weekend_o_venerdi_sera:
+            chiavi_settimane_trovate.add(chiave_pros)
+
+        for t_w in tutti_turni_per_chiavi:
+            cw = t_w.get("settimana_chiave", "")
+            if cw and "-W" in cw:
+                chiavi_settimane_trovate.add(cw)
+
+        for doc_p in pianificazione_db.values():
+            if isinstance(doc_p, dict):
+                cw_p = doc_p.get("settimana_chiave", "")
+                if cw_p and "-W" in cw_p:
+                    chiavi_settimane_trovate.add(cw_p)
+
+        altre_settimane = sorted(
+            [c for c in chiavi_settimane_trovate if c not in (chiave_corr, chiave_pros)],
+            reverse=True,
+        )
+        lista_ordinata_chiavi_w = []
+        if chiave_pros in chiavi_settimane_trovate:
+            lista_ordinata_chiavi_w.append(chiave_pros)
+        lista_ordinata_chiavi_w.append(chiave_corr)
+        lista_ordinata_chiavi_w.extend(altre_settimane)
+
+        # Gestione eventuale salto rapido dalla Panoramica
+        if (
+            "jump_ed_sett" in st.session_state
+            and st.session_state["jump_ed_sett"] in lista_ordinata_chiavi_w
+        ):
+            st.session_state["sel_sett_educatrice_storico"] = st.session_state.pop(
+                "jump_ed_sett"
+            )
+        elif (
+            "sel_sett_educatrice_storico" not in st.session_state
+            or st.session_state["sel_sett_educatrice_storico"]
+            not in lista_ordinata_chiavi_w
+        ):
+            st.session_state["sel_sett_educatrice_storico"] = chiave_corr
+
+        sett_ed_chiave = st.selectbox(
+            "📅 Settimana (Corrente, Prossima o Storico):",
+            options=lista_ordinata_chiavi_w,
+            format_func=formatta_label_da_chiave_settimana,
+            key="sel_sett_educatrice_storico",
+        )
+
+        cani_speciali = [
+            c
+            for c in st.session_state.cani
+            if st.session_state.cani_dettagli.get(c, {}).get("cane_chiuso", False)
+            or st.session_state.cani_dettagli.get(c, {}).get("gruppo_dedicato", False)
+        ]
+
+        if not cani_speciali:
             st.info(
-                "👆 Clicca su uno o più cani qui sopra per aprire la loro pianificazione."
+                "Nessun cane è attualmente impostato come **🔒 Cane chiuso** o **👥 Cani con gruppo dedicato** nella scheda Cani."
             )
         else:
-            turni_sett_ed = [
-                t
-                for t in tutti_turni_per_chiavi
-                if t.get("settimana_chiave", t.get("settimana")) == sett_ed_chiave
-            ]
+            if "jump_ed_cane" in st.session_state:
+                cane_jump = st.session_state.pop("jump_ed_cane")
+                if cane_jump in cani_speciali:
+                    st.session_state["pills_filtro_cani_educatrice"] = [cane_jump]
 
-            giorni_7 = [
-                "Lunedì",
-                "Martedì",
-                "Mercoledì",
-                "Giovedì",
-                "Venerdì",
-                "Sabato",
-                "Domenica",
-            ]
-            fasce_2 = ["Mattina", "Pomeriggio"]
-            opzioni_attivita = list(ATTIVITA_EDUCATRICE_MAP.keys())
+            cani_da_mostrare = st.pills(
+                "🐾 Seleziona i cani da visualizzare / pianificare:",
+                options=cani_speciali,
+                selection_mode="multi",
+                key="pills_filtro_cani_educatrice",
+            )
 
-            for cane_sp in cani_da_mostrare:
-                det_sp = st.session_state.cani_dettagli.get(cane_sp, {})
-                tag_tipo = []
-                if det_sp.get("cane_chiuso", False):
-                    tag_tipo.append("🔒 Cane chiuso")
-                if det_sp.get("gruppo_dedicato", False):
-                    tag_tipo.append("👥 Gruppo dedicato")
-                tipo_label = " | ".join(tag_tipo)
+            if sett_ed_chiave not in (chiave_corr, chiave_pros):
+                st.info(
+                    f"📚 Stai consultando lo **storico** della settimana `{sett_ed_chiave}`."
+                )
 
-                with st.container(border=True):
-                    st.markdown(f"## 🐾 {cane_sp}")
-                    st.markdown(f"**{tipo_label}**")
+            if not cani_da_mostrare:
+                st.info(
+                    "👆 Clicca su uno o più cani qui sopra per aprire la loro pianificazione."
+                )
+            else:
+                turni_sett_ed = [
+                    t
+                    for t in tutti_turni_per_chiavi
+                    if t.get("settimana_chiave", t.get("settimana")) == sett_ed_chiave
+                ]
 
-                    doc_id_cane_sett = f"{sett_ed_chiave}_{cane_sp}"
-                    dati_cane_sett = pianificazione_db.get(doc_id_cane_sett, {})
-                    assegnazioni_slot = (
-                        dati_cane_sett.get("assegnazioni", {})
-                        if isinstance(dati_cane_sett, dict)
-                        else {}
-                    )
-                    nota_generale_cane = (
-                        dati_cane_sett.get("nota_settimana", "")
-                        if isinstance(dati_cane_sett, dict)
-                        else ""
-                    )
+                giorni_7 = [
+                    "Lunedì",
+                    "Martedì",
+                    "Mercoledì",
+                    "Giovedì",
+                    "Venerdì",
+                    "Sabato",
+                    "Domenica",
+                ]
+                fasce_2 = ["Mattina", "Pomeriggio"]
+                opzioni_attivita = list(ATTIVITA_EDUCATRICE_MAP.keys())
 
-                    if not puo_modificare_educatrice and nota_generale_cane:
-                        st.info(
-                            f"📝 **Indicazione per la settimana:** {nota_generale_cane}"
+                for cane_sp in cani_da_mostrare:
+                    det_sp = st.session_state.cani_dettagli.get(cane_sp, {})
+                    tag_tipo = []
+                    if det_sp.get("cane_chiuso", False):
+                        tag_tipo.append("🔒 Cane chiuso")
+                    if det_sp.get("gruppo_dedicato", False):
+                        tag_tipo.append("👥 Gruppo dedicato")
+                    tipo_label = " | ".join(tag_tipo)
+
+                    with st.container(border=True):
+                        st.markdown(f"## 🐾 {cane_sp}")
+                        st.markdown(f"**{tipo_label}**")
+
+                        doc_id_cane_sett = f"{sett_ed_chiave}_{cane_sp}"
+                        dati_cane_sett = pianificazione_db.get(doc_id_cane_sett, {})
+                        assegnazioni_slot = (
+                            dati_cane_sett.get("assegnazioni", {})
+                            if isinstance(dati_cane_sett, dict)
+                            else {}
+                        )
+                        nota_generale_cane = (
+                            dati_cane_sett.get("nota_settimana", "")
+                            if isinstance(dati_cane_sett, dict)
+                            else ""
                         )
 
-                    nuove_assegnazioni_cane = {}
+                        nuove_assegnazioni_cane = {}
 
-                    for giorno_d in giorni_7:
-                        with st.container(border=True):
-                            st.markdown(f"### 📅 {giorno_d}")
-                            col_m_ed, col_p_ed = st.columns(2)
-                            colonne_fasce = {
-                                "Mattina": col_m_ed,
-                                "Pomeriggio": col_p_ed,
-                            }
+                        for giorno_d in giorni_7:
+                            with st.container(border=True):
+                                st.markdown(f"### 📅 {giorno_d}")
+                                col_m_ed, col_p_ed = st.columns(2)
+                                colonne_fasce = {
+                                    "Mattina": col_m_ed,
+                                    "Pomeriggio": col_p_ed,
+                                }
 
-                            for fascia_g in fasce_2:
-                                slot_key = f"{giorno_d}_{fascia_g}"
-                                turni_slot = [
-                                    t
-                                    for t in turni_sett_ed
-                                    if t.get("giorno") == giorno_d
-                                    and t.get("fascia") == fascia_g
-                                ]
+                                for fascia_g in fasce_2:
+                                    slot_key = f"{giorno_d}_{fascia_g}"
+                                    turni_slot = [
+                                        t
+                                        for t in turni_sett_ed
+                                        if t.get("giorno") == giorno_d
+                                        and t.get("fascia") == fascia_g
+                                    ]
 
-                                volontari_abilitati_in_slot = []
-                                for t in turni_slot:
-                                    vol_n = str(t.get("volontario", "")).strip()
-                                    if not vol_n or "(LPU)" in vol_n:
-                                        continue
-                                    if volontario_abilitato_a_cane(
-                                        vol_n, cane_sp, det_sp
-                                    ):
-                                        if vol_n not in volontari_abilitati_in_slot:
-                                            volontari_abilitati_in_slot.append(vol_n)
+                                    volontari_abilitati_in_slot = []
+                                    for t in turni_slot:
+                                        vol_n = str(t.get("volontario", "")).strip()
+                                        if not vol_n or "(LPU)" in vol_n:
+                                            continue
+                                        if volontario_abilitato_a_cane(
+                                            vol_n, cane_sp, det_sp
+                                        ):
+                                            if vol_n not in volontari_abilitati_in_slot:
+                                                volontari_abilitati_in_slot.append(vol_n)
 
-                                valore_salvato = assegnazioni_slot.get(slot_key, {})
-                                persone_att, att_att, att_lib_att = (
-                                    parsa_slot_educatrice(valore_salvato)
-                                )
-
-                                with colonne_fasce[fascia_g]:
-                                    icona_f = (
-                                        "🌅" if fascia_g == "Mattina" else "🌇"
+                                    valore_salvato = assegnazioni_slot.get(slot_key, {})
+                                    persone_att, att_att, att_lib_att = (
+                                        parsa_slot_educatrice(valore_salvato)
                                     )
-                                    st.markdown(f"#### {icona_f} {fascia_g}")
 
-                                    if volontari_abilitati_in_slot:
-                                        elenco_pillola = ", ".join(
-                                            volontari_abilitati_in_slot
+                                    with colonne_fasce[fascia_g]:
+                                        icona_f = (
+                                            "🌅" if fascia_g == "Mattina" else "🌇"
                                         )
-                                        st.markdown(
-                                            f"**Abilitati in turno:** {elenco_pillola}"
-                                        )
-                                    else:
-                                        st.markdown(
-                                            "*Nessun volontario abilitato in turno*"
-                                        )
+                                        st.markdown(f"#### {icona_f} {fascia_g}")
 
-                                    opzioni_persone = list(volontari_abilitati_in_slot)
-                                    for p_salv in persone_att:
-                                        if p_salv not in opzioni_persone:
-                                            opzioni_persone.append(p_salv)
+                                        if volontari_abilitati_in_slot:
+                                            elenco_pillola = ", ".join(
+                                                volontari_abilitati_in_slot
+                                            )
+                                            st.markdown(
+                                                f"**Abilitati in turno:** {elenco_pillola}"
+                                            )
+                                        else:
+                                            st.markdown(
+                                                "*Nessun volontario abilitato in turno*"
+                                            )
 
-                                    if puo_modificare_educatrice:
+                                        opzioni_persone = list(volontari_abilitati_in_slot)
+                                        for p_salv in persone_att:
+                                            if p_salv not in opzioni_persone:
+                                                opzioni_persone.append(p_salv)
+
                                         scelta_persone = st.multiselect(
                                             "👥 Persone assegnate (opzionale — 0, 1 o più):",
                                             options=opzioni_persone,
@@ -2638,53 +2606,41 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
                                             "attivita": scelta_att,
                                             "attivita_libera": scelta_att_libera,
                                         }
-                                    else:
-                                        scelta_persone = persone_att
-                                        scelta_att = att_att
-                                        scelta_att_libera = att_lib_att
-                                        nuove_assegnazioni_cane[slot_key] = {
-                                            "volontari": scelta_persone,
-                                            "attivita": scelta_att,
-                                            "attivita_libera": scelta_att_libera,
-                                        }
 
-                                    emoji_card, testo_att_card = (
-                                        descrivi_attivita_slot(
-                                            scelta_att, scelta_att_libera
-                                        )
-                                    )
-                                    ha_pers = len(scelta_persone) > 0
-                                    ha_att = bool(testo_att_card)
-
-                                    if ha_pers or ha_att:
-                                        stile = ATTIVITA_EDUCATRICE_MAP.get(
-                                            scelta_att,
-                                            ATTIVITA_EDUCATRICE_MAP[
-                                                "— Nessuna specifica —"
-                                            ],
-                                        )
-                                        righe_card = []
-                                        if ha_att:
-                                            righe_card.append(
-                                                f"<b>{emoji_card} {testo_att_card}</b>".strip()
+                                        emoji_card, testo_att_card = (
+                                            descrivi_attivita_slot(
+                                                scelta_att, scelta_att_libera
                                             )
-                                        if ha_pers:
-                                            righe_card.append(
-                                                f"👉 <b>{', '.join(scelta_persone)}</b>"
+                                        )
+                                        ha_pers = len(scelta_persone) > 0
+                                        ha_att = bool(testo_att_card)
+
+                                        if ha_pers or ha_att:
+                                            stile = ATTIVITA_EDUCATRICE_MAP.get(
+                                                scelta_att,
+                                                ATTIVITA_EDUCATRICE_MAP[
+                                                    "— Nessuna specifica —"
+                                                ],
+                                            )
+                                            righe_card = []
+                                            if ha_att:
+                                                righe_card.append(
+                                                    f"<b>{emoji_card} {testo_att_card}</b>".strip()
+                                                )
+                                            if ha_pers:
+                                                righe_card.append(
+                                                    f"👉 <b>{', '.join(scelta_persone)}</b>"
+                                                )
+
+                                            st.markdown(
+                                                f"""
+                                                <div style="background:{stile['bg']}; color:{stile['text']}; border-left:5px solid {stile['border']}; padding:10px 12px; border-radius:8px; font-size:1.0rem; margin-top:6px; line-height:1.45;">
+                                                    {'<br>'.join(righe_card)}
+                                                </div>
+                                                """,
+                                                unsafe_allow_html=True,
                                             )
 
-                                        st.markdown(
-                                            f"""
-                                            <div style="background:{stile['bg']}; color:{stile['text']}; border-left:5px solid {stile['border']}; padding:10px 12px; border-radius:8px; font-size:1.0rem; margin-top:6px; line-height:1.45;">
-                                                {'<br>'.join(righe_card)}
-                                            </div>
-                                            """,
-                                            unsafe_allow_html=True,
-                                        )
-                                    elif not puo_modificare_educatrice:
-                                        st.markdown("*Nessuna assegnazione*")
-
-                    if puo_modificare_educatrice:
                         nuova_nota_ed = st.text_input(
                             f"📝 Nota settimanale per {cane_sp} (opzionale):",
                             value=nota_generale_cane,
