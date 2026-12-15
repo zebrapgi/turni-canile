@@ -233,17 +233,11 @@ ATTIVITA_EDUCATRICE_MAP = {
         "border": "#EAB308",
         "text": "#713F12",
     },
-    "Inserimento (2 persone)": {
+    "Inserimento": {
         "emoji": "🟣",
         "bg": "#F3E8FF",
         "border": "#A855F7",
         "text": "#581C87",
-    },
-    "Lavoro autonomo": {
-        "emoji": "🟠",
-        "bg": "#FFEDD5",
-        "border": "#F97316",
-        "text": "#7C2D12",
     },
 }
 
@@ -2152,8 +2146,8 @@ elif menu == "👀 Panoramica":
 elif menu == "🎓 Cani Chiusi / Gruppo":
     st.header("🎓 Pianificazione Settimanale Cani Chiusi & Gruppo Dedicato")
     st.markdown(
-        "Tabella visibile a tutti per consultare i volontari abilitati presenti in ciascun turno, "
-        "il tipo di attività prevista e chi se ne occuperà. **Solo l'educatrice** (o l'Admin) può modificare."
+        "Seleziona uno o più cani qui sotto per vedere i volontari abilitati presenti in ciascun turno, "
+        "l'attività prevista e chi se ne occuperà. **Solo l'educatrice** (o l'Admin) può modificare."
     )
 
     puo_modificare_educatrice = bool(
@@ -2200,8 +2194,7 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
             <span style="background:#DCFCE7; color:#14532D; border:1px solid #22C55E; padding:3px 10px; border-radius:12px; font-size:0.85em; font-weight:600;">🟢 Passeggiata</span>
             <span style="background:#DBEAFE; color:#1E3A8A; border:1px solid #3B82F6; padding:3px 10px; border-radius:12px; font-size:0.85em; font-weight:600;">🔵 Sgambo</span>
             <span style="background:#FEF9C3; color:#713F12; border:1px solid #EAB308; padding:3px 10px; border-radius:12px; font-size:0.85em; font-weight:600;">🟡 Solo box</span>
-            <span style="background:#F3E8FF; color:#581C87; border:1px solid #A855F7; padding:3px 10px; border-radius:12px; font-size:0.85em; font-weight:600;">🟣 Inserimento (2 persone)</span>
-            <span style="background:#FFEDD5; color:#7C2D12; border:1px solid #F97316; padding:3px 10px; border-radius:12px; font-size:0.85em; font-weight:600;">🟠 Lavoro autonomo</span>
+            <span style="background:#F3E8FF; color:#581C87; border:1px solid #A855F7; padding:3px 10px; border-radius:12px; font-size:0.85em; font-weight:600;">🟣 Inserimento (1 o 2 persone)</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -2239,15 +2232,13 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
     lista_ordinata_chiavi_w.append(chiave_corr)
     lista_ordinata_chiavi_w.extend(altre_settimane)
 
-    col_f_ed1, col_f_ed2 = st.columns(2)
-    with col_f_ed1:
-        sett_ed_chiave = st.selectbox(
-            "📅 Settimana (Corrente, Prossima o Storico):",
-            options=lista_ordinata_chiavi_w,
-            index=lista_ordinata_chiavi_w.index(chiave_corr),
-            format_func=formatta_label_da_chiave_settimana,
-            key="sel_sett_educatrice_storico",
-        )
+    sett_ed_chiave = st.selectbox(
+        "📅 Settimana (Corrente, Prossima o Storico):",
+        options=lista_ordinata_chiavi_w,
+        index=lista_ordinata_chiavi_w.index(chiave_corr),
+        format_func=formatta_label_da_chiave_settimana,
+        key="sel_sett_educatrice_storico",
+    )
 
     cani_speciali = [
         c
@@ -2261,274 +2252,299 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
             "Nessun cane è attualmente impostato come **🔒 Cane chiuso** o **👥 Cani con gruppo dedicato** nella scheda Cani."
         )
     else:
-        with col_f_ed2:
-            filtro_cane_ed = st.selectbox(
-                "🐾 Filtra per cane:",
-                ["Tutti i cani chiusi / gruppo"] + cani_speciali,
-                key="sel_filtro_cane_educatrice",
-            )
+        cani_da_mostrare = st.pills(
+            "🐾 Seleziona i cani da visualizzare / pianificare:",
+            options=cani_speciali,
+            default=[],
+            selection_mode="multi",
+            key="pills_filtro_cani_educatrice",
+        )
 
         if sett_ed_chiave not in (chiave_corr, chiave_pros):
             st.info(
                 f"📚 Stai consultando lo **storico** della settimana `{sett_ed_chiave}`."
             )
 
-        cani_da_mostrare = (
-            cani_speciali
-            if filtro_cane_ed == "Tutti i cani chiusi / gruppo"
-            else [filtro_cane_ed]
-        )
+        if not cani_da_mostrare:
+            st.info(
+                "👆 Clicca su uno o più cani qui sopra per aprire la loro tabella settimanale."
+            )
+        else:
+            turni_sett_ed = [
+                t
+                for t in tutti_turni_per_chiavi
+                if t.get("settimana_chiave", t.get("settimana")) == sett_ed_chiave
+            ]
 
-        turni_sett_ed = [
-            t
-            for t in tutti_turni_per_chiavi
-            if t.get("settimana_chiave", t.get("settimana")) == sett_ed_chiave
-        ]
+            giorni_7 = [
+                "Lunedì",
+                "Martedì",
+                "Mercoledì",
+                "Giovedì",
+                "Venerdì",
+                "Sabato",
+                "Domenica",
+            ]
+            fasce_2 = ["Mattina", "Pomeriggio"]
+            opzioni_attivita = list(ATTIVITA_EDUCATRICE_MAP.keys())
 
-        giorni_7 = [
-            "Lunedì",
-            "Martedì",
-            "Mercoledì",
-            "Giovedì",
-            "Venerdì",
-            "Sabato",
-            "Domenica",
-        ]
-        fasce_2 = ["Mattina", "Pomeriggio"]
-        opzioni_attivita = list(ATTIVITA_EDUCATRICE_MAP.keys())
+            for cane_sp in cani_da_mostrare:
+                det_sp = st.session_state.cani_dettagli.get(cane_sp, {})
+                tag_tipo = []
+                if det_sp.get("cane_chiuso", False):
+                    tag_tipo.append("🔒 Cane chiuso")
+                if det_sp.get("gruppo_dedicato", False):
+                    tag_tipo.append("👥 Gruppo dedicato")
+                tipo_label = " | ".join(tag_tipo)
 
-        for cane_sp in cani_da_mostrare:
-            det_sp = st.session_state.cani_dettagli.get(cane_sp, {})
-            tag_tipo = []
-            if det_sp.get("cane_chiuso", False):
-                tag_tipo.append("🔒 Cane chiuso")
-            if det_sp.get("gruppo_dedicato", False):
-                tag_tipo.append("👥 Gruppo dedicato")
-            tipo_label = " | ".join(tag_tipo)
+                with st.container(border=True):
+                    st.markdown(f"### 🐾 {cane_sp} — *{tipo_label}*")
 
-            with st.container(border=True):
-                st.markdown(f"### 🐾 {cane_sp} — *{tipo_label}*")
-
-                doc_id_cane_sett = f"{sett_ed_chiave}_{cane_sp}"
-                dati_cane_sett = pianificazione_db.get(doc_id_cane_sett, {})
-                assegnazioni_slot = (
-                    dati_cane_sett.get("assegnazioni", {})
-                    if isinstance(dati_cane_sett, dict)
-                    else {}
-                )
-                nota_generale_cane = (
-                    dati_cane_sett.get("nota_settimana", "")
-                    if isinstance(dati_cane_sett, dict)
-                    else ""
-                )
-
-                if not puo_modificare_educatrice and nota_generale_cane:
-                    st.info(
-                        f"📝 **Indicazione educatrice per la settimana:** {nota_generale_cane}"
+                    doc_id_cane_sett = f"{sett_ed_chiave}_{cane_sp}"
+                    dati_cane_sett = pianificazione_db.get(doc_id_cane_sett, {})
+                    assegnazioni_slot = (
+                        dati_cane_sett.get("assegnazioni", {})
+                        if isinstance(dati_cane_sett, dict)
+                        else {}
+                    )
+                    nota_generale_cane = (
+                        dati_cane_sett.get("nota_settimana", "")
+                        if isinstance(dati_cane_sett, dict)
+                        else ""
                     )
 
-                nuove_assegnazioni_cane = {}
+                    if not puo_modificare_educatrice and nota_generale_cane:
+                        st.info(
+                            f"📝 **Indicazione educatrice per la settimana:** {nota_generale_cane}"
+                        )
 
-                for fascia_g in fasce_2:
-                    st.markdown(
-                        f"**{'🌅' if fascia_g == 'Mattina' else '🌇'} {fascia_g}**"
-                    )
-                    cols_7 = st.columns(7)
+                    nuove_assegnazioni_cane = {}
 
-                    for idx_d, giorno_d in enumerate(giorni_7):
-                        slot_key = f"{giorno_d}_{fascia_g}"
-                        turni_slot = [
-                            t
-                            for t in turni_sett_ed
-                            if t.get("giorno") == giorno_d
-                            and t.get("fascia") == fascia_g
-                        ]
+                    for fascia_g in fasce_2:
+                        st.markdown(
+                            f"**{'🌅' if fascia_g == 'Mattina' else '🌇'} {fascia_g}**"
+                        )
+                        cols_7 = st.columns(7)
 
-                        volontari_abilitati_in_slot = []
-                        for t in turni_slot:
-                            vol_n = str(t.get("volontario", "")).strip()
-                            if not vol_n or "(LPU)" in vol_n:
-                                continue
-                            if volontario_abilitato_a_cane(vol_n, cane_sp, det_sp):
-                                if vol_n not in volontari_abilitati_in_slot:
-                                    volontari_abilitati_in_slot.append(vol_n)
+                        for idx_d, giorno_d in enumerate(giorni_7):
+                            slot_key = f"{giorno_d}_{fascia_g}"
+                            turni_slot = [
+                                t
+                                for t in turni_sett_ed
+                                if t.get("giorno") == giorno_d
+                                and t.get("fascia") == fascia_g
+                            ]
 
-                        valore_salvato = assegnazioni_slot.get(slot_key, {})
-                        if isinstance(valore_salvato, str):
-                            vol1_att = (
-                                valore_salvato
-                                if valore_salvato
-                                else "— Nessuno —"
-                            )
-                            vol2_att = "— Nessuno —"
-                            att_att = "— Nessuna specifica —"
-                        elif isinstance(valore_salvato, dict):
-                            vol1_att = valore_salvato.get("vol1", "— Nessuno —")
-                            vol2_att = valore_salvato.get("vol2", "— Nessuno —")
-                            att_att = valore_salvato.get(
-                                "attivita", "— Nessuna specifica —"
-                            )
-                        else:
-                            vol1_att = "— Nessuno —"
-                            vol2_att = "— Nessuno —"
-                            att_att = "— Nessuna specifica —"
+                            volontari_abilitati_in_slot = []
+                            for t in turni_slot:
+                                vol_n = str(t.get("volontario", "")).strip()
+                                if not vol_n or "(LPU)" in vol_n:
+                                    continue
+                                if volontario_abilitato_a_cane(vol_n, cane_sp, det_sp):
+                                    if vol_n not in volontari_abilitati_in_slot:
+                                        volontari_abilitati_in_slot.append(vol_n)
 
-                        if att_att not in opzioni_attivita:
-                            att_att = "— Nessuna specifica —"
-
-                        with cols_7[idx_d]:
-                            st.markdown(f"**{giorno_d[:3]}.**")
-
-                            if volontari_abilitati_in_slot:
-                                elenco_pillola = ", ".join(volontari_abilitati_in_slot)
-                                st.caption(f"Abilitati: {elenco_pillola}")
+                            valore_salvato = assegnazioni_slot.get(slot_key, {})
+                            if isinstance(valore_salvato, str):
+                                vol1_att = (
+                                    valore_salvato
+                                    if valore_salvato
+                                    else "— Nessuno —"
+                                )
+                                vol2_att = "— Nessuno —"
+                                att_att = "— Nessuna specifica —"
+                            elif isinstance(valore_salvato, dict):
+                                vol1_att = valore_salvato.get("vol1", "— Nessuno —")
+                                vol2_att = valore_salvato.get("vol2", "— Nessuno —")
+                                att_att = valore_salvato.get(
+                                    "attivita", "— Nessuna specifica —"
+                                )
                             else:
-                                st.caption("Nessun abilitato in turno")
+                                vol1_att = "— Nessuno —"
+                                vol2_att = "— Nessuno —"
+                                att_att = "— Nessuna specifica —"
 
-                            opzioni_vol1 = ["— Nessuno —"] + list(
-                                volontari_abilitati_in_slot
-                            )
-                            if (
-                                vol1_att
-                                and vol1_att != "— Nessuno —"
-                                and vol1_att not in opzioni_vol1
-                            ):
-                                opzioni_vol1.append(vol1_att)
+                            # Compatibilità con eventuale vecchio valore salvato
+                            if att_att == "Inserimento (2 persone)":
+                                att_att = "Inserimento"
+                            if att_att not in opzioni_attivita:
+                                att_att = "— Nessuna specifica —"
 
-                            if puo_modificare_educatrice:
-                                idx_att = opzioni_attivita.index(att_att)
-                                scelta_att = st.selectbox(
-                                    f"Attività {cane_sp} {slot_key}",
-                                    options=opzioni_attivita,
-                                    index=idx_att,
-                                    format_func=lambda x: (
-                                        f"{ATTIVITA_EDUCATRICE_MAP[x]['emoji']} {x}".strip()
-                                        if ATTIVITA_EDUCATRICE_MAP[x]["emoji"]
-                                        else "Tipo attività..."
-                                    ),
-                                    label_visibility="collapsed",
-                                    key=f"ed_att_{sett_ed_chiave}_{cane_sp}_{slot_key}",
+                            with cols_7[idx_d]:
+                                st.markdown(f"**{giorno_d[:3]}.**")
+
+                                if volontari_abilitati_in_slot:
+                                    elenco_pillola = ", ".join(
+                                        volontari_abilitati_in_slot
+                                    )
+                                    st.caption(f"Abilitati: {elenco_pillola}")
+                                else:
+                                    st.caption("Nessun abilitato in turno")
+
+                                opzioni_vol1 = ["— Nessuno —"] + list(
+                                    volontari_abilitati_in_slot
                                 )
+                                if (
+                                    vol1_att
+                                    and vol1_att != "— Nessuno —"
+                                    and vol1_att not in opzioni_vol1
+                                ):
+                                    opzioni_vol1.append(vol1_att)
 
-                                idx_v1 = (
-                                    opzioni_vol1.index(vol1_att)
-                                    if vol1_att in opzioni_vol1
-                                    else 0
-                                )
-                                scelta_v1 = st.selectbox(
-                                    f"Volontario 1 {cane_sp} {slot_key}",
-                                    options=opzioni_vol1,
-                                    index=idx_v1,
-                                    label_visibility="collapsed",
-                                    key=f"ed_v1_{sett_ed_chiave}_{cane_sp}_{slot_key}",
-                                )
+                                if puo_modificare_educatrice:
+                                    idx_att = opzioni_attivita.index(att_att)
+                                    scelta_att = st.selectbox(
+                                        f"Attività {cane_sp} {slot_key}",
+                                        options=opzioni_attivita,
+                                        index=idx_att,
+                                        format_func=lambda x: (
+                                            f"{ATTIVITA_EDUCATRICE_MAP[x]['emoji']} {x}".strip()
+                                            if ATTIVITA_EDUCATRICE_MAP[x]["emoji"]
+                                            else "Tipo attività..."
+                                        ),
+                                        label_visibility="collapsed",
+                                        key=f"ed_att_{sett_ed_chiave}_{cane_sp}_{slot_key}",
+                                    )
 
-                                scelta_v2 = "— Nessuno —"
-                                if scelta_att == "Inserimento (2 persone)":
-                                    opzioni_vol2 = ["— Nessuno —"] + [
-                                        v
-                                        for v in opzioni_vol1
-                                        if v != "— Nessuno —" and v != scelta_v1
-                                    ]
-                                    if (
-                                        vol2_att
-                                        and vol2_att != "— Nessuno —"
-                                        and vol2_att not in opzioni_vol2
-                                    ):
-                                        opzioni_vol2.append(vol2_att)
-                                    idx_v2 = (
-                                        opzioni_vol2.index(vol2_att)
-                                        if vol2_att in opzioni_vol2
+                                    idx_v1 = (
+                                        opzioni_vol1.index(vol1_att)
+                                        if vol1_att in opzioni_vol1
                                         else 0
                                     )
-                                    scelta_v2 = st.selectbox(
-                                        f"Volontario 2 {cane_sp} {slot_key}",
-                                        options=opzioni_vol2,
-                                        index=idx_v2,
+                                    scelta_v1 = st.selectbox(
+                                        f"Volontario 1 {cane_sp} {slot_key}",
+                                        options=opzioni_vol1,
+                                        index=idx_v1,
                                         label_visibility="collapsed",
-                                        key=f"ed_v2_{sett_ed_chiave}_{cane_sp}_{slot_key}",
+                                        key=f"ed_v1_{sett_ed_chiave}_{cane_sp}_{slot_key}",
                                     )
 
-                                nuove_assegnazioni_cane[slot_key] = {
-                                    "vol1": scelta_v1,
-                                    "vol2": scelta_v2,
-                                    "attivita": scelta_att,
-                                }
-                            else:
-                                scelta_v1 = vol1_att
-                                scelta_v2 = vol2_att
-                                scelta_att = att_att
-                                nuove_assegnazioni_cane[slot_key] = {
-                                    "vol1": scelta_v1,
-                                    "vol2": scelta_v2,
-                                    "attivita": scelta_att,
-                                }
+                                    scelta_v2 = "— Nessuno —"
+                                    if scelta_att == "Inserimento":
+                                        opzioni_vol2 = [
+                                            "— Nessuno (1 sola persona) —"
+                                        ] + [
+                                            v
+                                            for v in opzioni_vol1
+                                            if v != "— Nessuno —" and v != scelta_v1
+                                        ]
+                                        if (
+                                            vol2_att
+                                            and vol2_att
+                                            not in (
+                                                "— Nessuno —",
+                                                "— Nessuno (1 sola persona) —",
+                                            )
+                                            and vol2_att not in opzioni_vol2
+                                        ):
+                                            opzioni_vol2.append(vol2_att)
+                                        idx_v2 = (
+                                            opzioni_vol2.index(vol2_att)
+                                            if vol2_att in opzioni_vol2
+                                            else 0
+                                        )
+                                        scelta_v2_raw = st.selectbox(
+                                            f"2° Volontario (opz.) {cane_sp} {slot_key}",
+                                            options=opzioni_vol2,
+                                            index=idx_v2,
+                                            label_visibility="collapsed",
+                                            key=f"ed_v2_{sett_ed_chiave}_{cane_sp}_{slot_key}",
+                                        )
+                                        scelta_v2 = (
+                                            "— Nessuno —"
+                                            if scelta_v2_raw
+                                            == "— Nessuno (1 sola persona) —"
+                                            else scelta_v2_raw
+                                        )
 
-                            ha_vol1 = scelta_v1 and scelta_v1 != "— Nessuno —"
-                            ha_vol2 = (
-                                scelta_att == "Inserimento (2 persone)"
-                                and scelta_v2
-                                and scelta_v2 != "— Nessuno —"
-                            )
-                            ha_att = (
-                                scelta_att
-                                and scelta_att != "— Nessuna specifica —"
-                            )
+                                    nuove_assegnazioni_cane[slot_key] = {
+                                        "vol1": scelta_v1,
+                                        "vol2": scelta_v2,
+                                        "attivita": scelta_att,
+                                    }
+                                else:
+                                    scelta_v1 = vol1_att
+                                    scelta_v2 = vol2_att
+                                    scelta_att = att_att
+                                    nuove_assegnazioni_cane[slot_key] = {
+                                        "vol1": scelta_v1,
+                                        "vol2": scelta_v2,
+                                        "attivita": scelta_att,
+                                    }
 
-                            if ha_vol1 or ha_att:
-                                stile = ATTIVITA_EDUCATRICE_MAP.get(
-                                    scelta_att,
-                                    ATTIVITA_EDUCATRICE_MAP["— Nessuna specifica —"],
+                                ha_vol1 = scelta_v1 and scelta_v1 != "— Nessuno —"
+                                ha_vol2 = (
+                                    scelta_att == "Inserimento"
+                                    and scelta_v2
+                                    and scelta_v2
+                                    not in (
+                                        "— Nessuno —",
+                                        "— Nessuno (1 sola persona) —",
+                                    )
                                 )
-                                righe_card = []
-                                if ha_att:
-                                    righe_card.append(
-                                        f"<b>{stile['emoji']} {scelta_att}</b>"
-                                    )
-                                if ha_vol1 and ha_vol2:
-                                    righe_card.append(
-                                        f"👉 {scelta_v1} + {scelta_v2}"
-                                    )
-                                elif ha_vol1:
-                                    righe_card.append(f"👉 {scelta_v1}")
-
-                                st.markdown(
-                                    f"""
-                                    <div style="background:{stile['bg']}; color:{stile['text']}; border-left:4px solid {stile['border']}; padding:6px 8px; border-radius:6px; font-size:0.82em; margin-top:4px; line-height:1.35;">
-                                        {'<br>'.join(righe_card)}
-                                    </div>
-                                    """,
-                                    unsafe_allow_html=True,
+                                ha_att = (
+                                    scelta_att
+                                    and scelta_att != "— Nessuna specifica —"
                                 )
-                            elif not puo_modificare_educatrice:
-                                st.caption("—")
 
-                if puo_modificare_educatrice:
-                    nuova_nota_ed = st.text_input(
-                        f"Nota settimanale educatrice per {cane_sp} (opzionale):",
-                        value=nota_generale_cane,
-                        key=f"ed_nota_{sett_ed_chiave}_{cane_sp}",
-                    )
-                    if st.button(
-                        f"💾 Salva Tabella {cane_sp}",
-                        type="primary",
-                        key=f"btn_salva_ed_{sett_ed_chiave}_{cane_sp}",
-                    ):
-                        payload_ed = {
-                            "id": doc_id_cane_sett,
-                            "settimana_chiave": sett_ed_chiave,
-                            "cane": cane_sp,
-                            "assegnazioni": nuove_assegnazioni_cane,
-                            "nota_settimana": nuova_nota_ed.strip(),
-                        }
-                        st.session_state.pianificazione_educatrice[
-                            doc_id_cane_sett
-                        ] = payload_ed
-                        salva_su_firestore(
-                            "pianificazione_educatrice", doc_id_cane_sett, payload_ed
+                                if ha_vol1 or ha_att:
+                                    stile = ATTIVITA_EDUCATRICE_MAP.get(
+                                        scelta_att,
+                                        ATTIVITA_EDUCATRICE_MAP[
+                                            "— Nessuna specifica —"
+                                        ],
+                                    )
+                                    righe_card = []
+                                    if ha_att:
+                                        righe_card.append(
+                                            f"<b>{stile['emoji']} {scelta_att}</b>"
+                                        )
+                                    if ha_vol1 and ha_vol2:
+                                        righe_card.append(
+                                            f"👉 {scelta_v1} + {scelta_v2}"
+                                        )
+                                    elif ha_vol1:
+                                        righe_card.append(f"👉 {scelta_v1}")
+
+                                    st.markdown(
+                                        f"""
+                                        <div style="background:{stile['bg']}; color:{stile['text']}; border-left:4px solid {stile['border']}; padding:6px 8px; border-radius:6px; font-size:0.82em; margin-top:4px; line-height:1.35;">
+                                            {'<br>'.join(righe_card)}
+                                        </div>
+                                        """,
+                                        unsafe_allow_html=True,
+                                    )
+                                elif not puo_modificare_educatrice:
+                                    st.caption("—")
+
+                    if puo_modificare_educatrice:
+                        nuova_nota_ed = st.text_input(
+                            f"Nota settimanale educatrice per {cane_sp} (opzionale):",
+                            value=nota_generale_cane,
+                            key=f"ed_nota_{sett_ed_chiave}_{cane_sp}",
                         )
-                        st.success(f"Assegnazioni salvate per {cane_sp}!")
-                        st.rerun()
+                        if st.button(
+                            f"💾 Salva Tabella {cane_sp}",
+                            type="primary",
+                            key=f"btn_salva_ed_{sett_ed_chiave}_{cane_sp}",
+                        ):
+                            payload_ed = {
+                                "id": doc_id_cane_sett,
+                                "settimana_chiave": sett_ed_chiave,
+                                "cane": cane_sp,
+                                "assegnazioni": nuove_assegnazioni_cane,
+                                "nota_settimana": nuova_nota_ed.strip(),
+                            }
+                            st.session_state.pianificazione_educatrice[
+                                doc_id_cane_sett
+                            ] = payload_ed
+                            salva_su_firestore(
+                                "pianificazione_educatrice",
+                                doc_id_cane_sett,
+                                payload_ed,
+                            )
+                            st.success(f"Assegnazioni salvate per {cane_sp}!")
+                            st.rerun()
 
 elif menu == "🐶 Cani":
     st.header("🐾 Anagrafica e Mini-Schede Cani")
