@@ -371,6 +371,107 @@ def carica_turni_normalizzati():
         turni_normalizzati.append(t)
     return turni_normalizzati
 
+# --- AGGIORNAMENTO AUTOMATICO TURNI ESISTENTI PER NUOVO CANE ---
+def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lista_cani_precedente):
+    """
+    Aggiunge automaticamente il nuovo cane ai turni futuri (da data_entrata in poi)
+    solo se:
+    1) Il turno non è LPU e ha già almeno un cane selezionato;
+    2) Il volontario risulta abilitato per il nuovo cane (in caso di cane chiuso o gruppo dedicato);
+    3) Il volontario NON aveva volutamente deselezionato altri cani a cui era abilitato al momento
+       della registrazione del turno (ovvero aveva selezionato tutti i cani per lui abilitati).
+    """
+    try:
+        data_entrata_str = dettagli_nuovo_cane.get("data_entrata", "")
+        data_entrata_date = datetime.strptime(data_entrata_str, "%d/%m/%Y").date()
+    except Exception:
+        data_entrata_date = datetime.now(tz_italia).date()
+
+    is_chiuso_nuovo = dettagli_nuovo_cane.get("cane_chiuso", False)
+    is_gruppo_nuovo = dettagli_nuovo_cane.get("gruppo_dedicato", False)
+    nuovo_cane_lower = nome_nuovo_cane.strip().lower()
+
+    giorni_lista = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    turni_esistenti = carica_turni_normalizzati()
+    turni_aggiornati_count = 0
+
+    for t in turni_esistenti:
+        t_id = str(t.get("id", ""))
+        vol_nome = str(t.get("volontario", ""))
+
+        # Escludi LPU
+        if t_id.startswith("lpu_") or "(LPU)" in vol_nome:
+            continue
+
+        s_chiave = t.get("settimana_chiave", "")
+        if s_chiave not in (chiave_corr, chiave_pros):
+            continue
+
+        # Calcola la data effettiva del turno
+        try:
+            anno_str, sett_str = s_chiave.split("-W")
+            lunedi_rif = datetime.fromisocalendar(int(anno_str), int(sett_str), 1).date()
+            idx_giorno = giorni_lista.index(t.get("giorno", ""))
+            data_turno = lunedi_rif + timedelta(days=idx_giorno)
+        except Exception:
+            continue
+
+        # Applica solo ai turni dalla data di entrata del nuovo cane in poi
+        if data_turno < data_entrata_date:
+            continue
+
+        cani_attuali_turno = list(t.get("cani_fatti", []))
+        if not cani_attuali_turno or nome_nuovo_cane in cani_attuali_turno:
+            continue
+
+        # Verifica abilitazione del volontario per il nuovo cane
+        permessi_vol = ottieni_permessi_volontario(vol_nome)
+        cani_chiusi_ab = [c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])]
+        cani_gruppo_ab = [c.strip().lower() for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])]
+
+        if is_chiuso_nuovo and nuovo_cane_lower not in cani_chiusi_ab:
+            continue
+        if is_gruppo_nuovo and nuovo_cane_lower not in cani_gruppo_ab:
+            continue
+
+        # Verifica che il volontario non avesse deselezionato cani a cui era abilitato
+        cani_attesi_prima = set()
+        for c_old in lista_cani_precedente:
+            det_old = st.session_state.cani_dettagli.get(c_old, {})
+            try:
+                d_ent_old = datetime.strptime(det_old.get("data_entrata", "01/01/2000"), "%d/%m/%Y").date()
+            except Exception:
+                d_ent_old = datetime(2000, 1, 1).date()
+
+            if d_ent_old > data_turno:
+                continue
+
+            c_old_low = c_old.strip().lower()
+            chiuso_old = det_old.get("cane_chiuso", False)
+            gruppo_old = det_old.get("gruppo_dedicato", False)
+
+            if not chiuso_old and not gruppo_old:
+                cani_attesi_prima.add(c_old)
+            elif chiuso_old and c_old_low in cani_chiusi_ab:
+                cani_attesi_prima.add(c_old)
+            elif gruppo_old and c_old_low in cani_gruppo_ab:
+                cani_attesi_prima.add(c_old)
+
+        if not cani_attesi_prima.issubset(set(cani_attuali_turno)):
+            # Il volontario aveva deselezionato almeno un cane abilitato: non aggiungiamo il nuovo cane
+            continue
+
+        cani_attuali_turno.append(nome_nuovo_cane)
+        t_da_salvare = dict(t)
+        t_da_salvare["cani_fatti"] = cani_attuali_turno
+        db.collection("turni").document(t_id).set(t_da_salvare)
+        turni_aggiornati_count += 1
+
+    if turni_aggiornati_count > 0:
+        st.cache_data.clear()
+
+    return turni_aggiornati_count
+
 # --- BARRA LATERALE (SIDEBAR) ---
 with st.sidebar:
     if os.path.exists("icona.jpg"):
@@ -1478,6 +1579,8 @@ elif menu == "🐶 Cani":
         if st.button("Salva Cane e Scheda 📝", use_container_width=True):
             if n_cane.strip() and n_cane.strip() not in st.session_state.cani:
                 nome_pulito = n_cane.strip()
+                cani_prima_aggiunta = list(st.session_state.cani)
+
                 st.session_state.cani.append(nome_pulito)
                 db.collection("cani").document("lista").set({"elementi": st.session_state.cani})
                 
@@ -1496,9 +1599,16 @@ elif menu == "🐶 Cani":
                 }
                 st.session_state.cani_dettagli[nome_pulito] = dettagli_nuovi
                 salva_su_firestore("cani_dettagli", nome_pulito, dettagli_nuovi)
+
+                num_turni_agg = propaga_nuovo_cane_ai_turni_futuri(
+                    nome_pulito, dettagli_nuovi, cani_prima_aggiunta
+                )
                 
                 st.cache_data.clear()
-                st.success(f"Cane '{nome_pulito}' aggiunto con successo!")
+                if num_turni_agg > 0:
+                    st.success(f"Cane '{nome_pulito}' aggiunto e assegnato automaticamente a {num_turni_agg} turni futuri!")
+                else:
+                    st.success(f"Cane '{nome_pulito}' aggiunto con successo!")
                 st.rerun()
             elif n_cane.strip() in st.session_state.cani:
                 st.warning("Questo cane è già presente nella lista.")
@@ -1784,6 +1894,7 @@ elif menu == "🏡 Archivio Cani Adottati":
                     col_act1, col_act2 = st.columns(2)
                     with col_act1:
                         if st.button("🔄 Riporta in Canile", key=f"btn_ripristina_{nome_c}"):
+                            cani_prima_ripristino = list(st.session_state.cani)
                             if nome_c not in st.session_state.cani:
                                 st.session_state.cani.append(nome_c)
                                 db.collection("cani").document("lista").set({"elementi": st.session_state.cani})
@@ -1796,6 +1907,10 @@ elif menu == "🏡 Archivio Cani Adottati":
                             }
                             st.session_state.cani_dettagli[nome_c] = dettagli_ripristinati
                             salva_su_firestore("cani_dettagli", nome_c, dettagli_ripristinati)
+
+                            propaga_nuovo_cane_ai_turni_futuri(
+                                nome_c, dettagli_ripristinati, cani_prima_ripristino
+                            )
 
                             del archivio_corrente[nome_c]
                             elimina_da_firestore("cani_archivio", nome_c)
