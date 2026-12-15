@@ -548,14 +548,6 @@ def carica_turni_normalizzati():
 def propaga_nuovo_cane_ai_turni_futuri(
     nome_nuovo_cane, dettagli_nuovo_cane, lista_cani_precedente
 ):
-    """
-    Aggiunge automaticamente il nuovo cane ai turni futuri (da data_entrata in poi)
-    solo se:
-    1) Il turno non è LPU e ha già almeno un cane selezionato;
-    2) Il volontario risulta abilitato per il nuovo cane (in caso di cane chiuso o gruppo dedicato);
-    3) Il volontario NON aveva volutamente deselezionato altri cani a cui era abilitato al momento
-       della registrazione del turno (ovvero aveva selezionato tutti i cani per lui abilitati).
-    """
     try:
         data_entrata_str = dettagli_nuovo_cane.get("data_entrata", "")
         data_entrata_date = datetime.strptime(data_entrata_str, "%d/%m/%Y").date()
@@ -582,7 +574,6 @@ def propaga_nuovo_cane_ai_turni_futuri(
         t_id = str(t.get("id", ""))
         vol_nome = str(t.get("volontario", ""))
 
-        # Escludi LPU
         if t_id.startswith("lpu_") or "(LPU)" in vol_nome:
             continue
 
@@ -590,7 +581,6 @@ def propaga_nuovo_cane_ai_turni_futuri(
         if s_chiave not in (chiave_corr, chiave_pros):
             continue
 
-        # Calcola la data effettiva del turno
         try:
             anno_str, sett_str = s_chiave.split("-W")
             lunedi_rif = datetime.fromisocalendar(
@@ -601,7 +591,6 @@ def propaga_nuovo_cane_ai_turni_futuri(
         except Exception:
             continue
 
-        # Applica solo ai turni dalla data di entrata del nuovo cane in poi
         if data_turno < data_entrata_date:
             continue
 
@@ -609,7 +598,6 @@ def propaga_nuovo_cane_ai_turni_futuri(
         if not cani_attuali_turno or nome_nuovo_cane in cani_attuali_turno:
             continue
 
-        # Verifica abilitazione del volontario per il nuovo cane
         permessi_vol = ottieni_permessi_volontario(vol_nome)
         cani_chiusi_ab = [
             c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])
@@ -624,7 +612,6 @@ def propaga_nuovo_cane_ai_turni_futuri(
         if is_gruppo_nuovo and nuovo_cane_lower not in cani_gruppo_ab:
             continue
 
-        # Verifica che il volontario non avesse deselezionato cani a cui era abilitato
         cani_attesi_prima = set()
         for c_old in lista_cani_precedente:
             det_old = st.session_state.cani_dettagli.get(c_old, {})
@@ -650,7 +637,6 @@ def propaga_nuovo_cane_ai_turni_futuri(
                 cani_attesi_prima.add(c_old)
 
         if not cani_attesi_prima.issubset(set(cani_attuali_turno)):
-            # Il volontario aveva deselezionato almeno un cane abilitato: non aggiungiamo il nuovo cane
             continue
 
         cani_attuali_turno.append(nome_nuovo_cane)
@@ -663,6 +649,11 @@ def propaga_nuovo_cane_ai_turni_futuri(
         st.cache_data.clear()
 
     return turni_aggiornati_count
+
+
+# --- GESTIONE NAVIGAZIONE RAPIDA DA PANORAMICA A EDUCATRICE ---
+if "nav_jump_menu" in st.session_state:
+    st.session_state["menu_nav_corrente"] = st.session_state.pop("nav_jump_menu")
 
 
 # --- BARRA LATERALE (SIDEBAR) ---
@@ -847,7 +838,12 @@ if st.session_state.is_admin:
         "🛠️ Gestione LPU (Admin)",
         "🏡 Archivio Cani Adottati",
     ]
-    menu = st.pills("Seleziona sezione:", opzioni_menu, default=opzioni_menu[0])
+    if (
+        "menu_nav_corrente" not in st.session_state
+        or st.session_state["menu_nav_corrente"] not in opzioni_menu
+    ):
+        st.session_state["menu_nav_corrente"] = opzioni_menu[0]
+    menu = st.pills("Seleziona sezione:", opzioni_menu, key="menu_nav_corrente")
 else:
     opzioni_principali = [
         "📅 Inserisci",
@@ -856,8 +852,13 @@ else:
         "🐶 Cani",
         "📁 Altro",
     ]
+    if (
+        "menu_nav_corrente" not in st.session_state
+        or st.session_state["menu_nav_corrente"] not in opzioni_principali
+    ):
+        st.session_state["menu_nav_corrente"] = "📅 Inserisci"
     menu_principale = st.pills(
-        "Seleziona sezione:", opzioni_principali, default="📅 Inserisci"
+        "Seleziona sezione:", opzioni_principali, key="menu_nav_corrente"
     )
 
     if menu_principale == "📁 Altro":
@@ -1551,6 +1552,91 @@ if menu == "📅 Inserisci":
 elif menu == "👀 Panoramica":
     st.header("Gestione Turni e Copertura")
 
+    # --- FINESTRELLA RAPIDA PIANIFICAZIONE CANE CHIUSO / GRUPPO ---
+    @st.dialog("🎓 Dettagli Pianificazione")
+    def modale_info_educatrice_cane(cane_nome, sett_chiave_rif, giorno_rif, fascia_rif):
+        pian_db_mod = st.session_state.pianificazione_educatrice
+        if not isinstance(pian_db_mod, dict):
+            pian_db_mod = {}
+
+        doc_id = f"{sett_chiave_rif}_{cane_nome}"
+        dati_doc = pian_db_mod.get(doc_id, {})
+        assegnazioni = (
+            dati_doc.get("assegnazioni", {}) if isinstance(dati_doc, dict) else {}
+        )
+        nota_sett = (
+            dati_doc.get("nota_settimana", "") if isinstance(dati_doc, dict) else ""
+        )
+
+        slot_key = f"{giorno_rif}_{fascia_rif}"
+        val_slot = assegnazioni.get(slot_key, {})
+
+        if isinstance(val_slot, str):
+            v1 = val_slot if val_slot else "— Nessuno —"
+            v2 = "— Nessuno —"
+            att = "— Nessuna specifica —"
+        elif isinstance(val_slot, dict):
+            v1 = val_slot.get("vol1", "— Nessuno —")
+            v2 = val_slot.get("vol2", "— Nessuno —")
+            att = val_slot.get("attivita", "— Nessuna specifica —")
+        else:
+            v1, v2, att = "— Nessuno —", "— Nessuno —", "— Nessuna specifica —"
+
+        if att == "Inserimento (2 persone)":
+            att = "Inserimento"
+        if att not in ATTIVITA_EDUCATRICE_MAP:
+            att = "— Nessuna specifica —"
+
+        st.markdown(f"### 🐾 {cane_nome}")
+        st.caption(f"📅 **{giorno_rif}** — {fascia_rif}")
+
+        ha_v1 = v1 and v1 != "— Nessuno —"
+        ha_v2 = (
+            att == "Inserimento"
+            and v2
+            and v2 not in ("— Nessuno —", "— Nessuno (1 sola persona) —")
+        )
+        ha_att = att and att != "— Nessuna specifica —"
+
+        if ha_v1 or ha_att:
+            stile = ATTIVITA_EDUCATRICE_MAP.get(
+                att, ATTIVITA_EDUCATRICE_MAP["— Nessuna specifica —"]
+            )
+            righe = []
+            if ha_att:
+                righe.append(f"<b>{stile['emoji']} {att}</b>")
+            if ha_v1 and ha_v2:
+                righe.append(f"👉 <b>{v1} + {v2}</b>")
+            elif ha_v1:
+                righe.append(f"👉 <b>{v1}</b>")
+
+            st.markdown(
+                f"""
+                <div style="background:{stile['bg']}; color:{stile['text']}; border-left:5px solid {stile['border']}; padding:12px 14px; border-radius:8px; font-size:1.05rem; margin:8px 0; line-height:1.5;">
+                    {'<br>'.join(righe)}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        else:
+            st.info(
+                "Nessuna persona o attività assegnata dall'educatrice per questo turno."
+            )
+
+        if nota_sett:
+            st.info(f"📝 **Nota settimana:** {nota_sett}")
+
+        if st.button(
+            f"Apri scheda completa di {cane_nome} ➡️",
+            type="primary",
+            use_container_width=True,
+            key=f"btn_jump_ed_{cane_nome}_{giorno_rif}_{fascia_rif}",
+        ):
+            st.session_state["jump_ed_sett"] = sett_chiave_rif
+            st.session_state["jump_ed_cane"] = cane_nome
+            st.session_state["nav_jump_menu"] = "🎓 Cani Chiusi / Gruppo"
+            st.rerun()
+
     # --- FINESTRA MODALE PER MODIFICA TOTALE DEL TURNO ---
     @st.dialog("✏️ Modifica Completa Turno", width="large")
     def modale_modifica_turno(turno_da_modificare):
@@ -2119,15 +2205,87 @@ elif menu == "👀 Panoramica":
                                                     st.success("Turno eliminato!")
                                                     st.rerun()
 
-                            st.markdown("---")
-                            st.markdown("**Cani scoperti:**")
-                            cani_coperti = set()
+                            # --- PULSANTINI COMPATTI PER CANI CHIUSI / GRUPPO ---
+                            cani_coperti_fascia = set()
                             for t in turni_fascia_ordinati:
                                 for c in t.get("cani_fatti", []):
-                                    cani_coperti.add(c)
+                                    cani_coperti_fascia.add(c)
 
+                            pian_db_pan = st.session_state.pianificazione_educatrice
+                            if not isinstance(pian_db_pan, dict):
+                                pian_db_pan = {}
+
+                            cani_speciali_click = []
+                            for c_spec in st.session_state.cani:
+                                det_c = st.session_state.cani_dettagli.get(c_spec, {})
+                                if not (
+                                    det_c.get("cane_chiuso", False)
+                                    or det_c.get("gruppo_dedicato", False)
+                                ):
+                                    continue
+
+                                doc_c = pian_db_pan.get(
+                                    f"{settimana_vista_chiave}_{c_spec}", {}
+                                )
+                                ass_c = (
+                                    doc_c.get("assegnazioni", {})
+                                    if isinstance(doc_c, dict)
+                                    else {}
+                                )
+                                slot_c = ass_c.get(f"{giorno}_{fascia_nome}", {})
+
+                                v1_c = (
+                                    slot_c
+                                    if isinstance(slot_c, str)
+                                    else slot_c.get("vol1", "— Nessuno —")
+                                )
+                                att_c = (
+                                    "— Nessuna specifica —"
+                                    if isinstance(slot_c, str)
+                                    else slot_c.get(
+                                        "attivita", "— Nessuna specifica —"
+                                    )
+                                )
+                                ha_piano = (v1_c and v1_c != "— Nessuno —") or (
+                                    att_c and att_c != "— Nessuna specifica —"
+                                )
+
+                                if c_spec in cani_coperti_fascia or ha_piano:
+                                    emoji_att = ATTIVITA_EDUCATRICE_MAP.get(
+                                        att_c,
+                                        ATTIVITA_EDUCATRICE_MAP[
+                                            "— Nessuna specifica —"
+                                        ],
+                                    )["emoji"]
+                                    cani_speciali_click.append((c_spec, emoji_att))
+
+                            if cani_speciali_click:
+                                cols_sp = st.columns(len(cani_speciali_click))
+                                for idx_sp, (c_sp_nome, em_att) in enumerate(
+                                    cani_speciali_click
+                                ):
+                                    with cols_sp[idx_sp]:
+                                        lbl_btn = (
+                                            f"🎓 {c_sp_nome} {em_att}".strip()
+                                        )
+                                        if st.button(
+                                            lbl_btn,
+                                            key=f"btn_sp_pan_{settimana_vista_chiave}_{giorno}_{fascia_nome}_{c_sp_nome}",
+                                            help=f"Clicca per vedere l'assegnazione di {c_sp_nome}",
+                                        ):
+                                            modale_info_educatrice_cane(
+                                                c_sp_nome,
+                                                settimana_vista_chiave,
+                                                giorno,
+                                                fascia_nome,
+                                            )
+
+                            st.markdown("---")
+                            st.markdown("**Cani scoperti:**")
                             cani_scoperti = [
-                                c for c in cani_validi_oggi if c not in cani_coperti
+                                c
+                                for c in cani_validi_oggi
+                                if c not in cani_coperti_fascia
                             ]
 
                             if cani_scoperti:
@@ -2186,7 +2344,6 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
                 st.session_state.is_educatrice = False
                 st.rerun()
 
-    # Legenda colori attività ben leggibile anche su smartphone
     st.markdown(
         """
         <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
@@ -2231,10 +2388,24 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
     lista_ordinata_chiavi_w.append(chiave_corr)
     lista_ordinata_chiavi_w.extend(altre_settimane)
 
+    # Gestione eventuale salto rapido dalla Panoramica
+    if (
+        "jump_ed_sett" in st.session_state
+        and st.session_state["jump_ed_sett"] in lista_ordinata_chiavi_w
+    ):
+        st.session_state["sel_sett_educatrice_storico"] = st.session_state.pop(
+            "jump_ed_sett"
+        )
+    elif (
+        "sel_sett_educatrice_storico" not in st.session_state
+        or st.session_state["sel_sett_educatrice_storico"]
+        not in lista_ordinata_chiavi_w
+    ):
+        st.session_state["sel_sett_educatrice_storico"] = chiave_corr
+
     sett_ed_chiave = st.selectbox(
         "📅 Settimana (Corrente, Prossima o Storico):",
         options=lista_ordinata_chiavi_w,
-        index=lista_ordinata_chiavi_w.index(chiave_corr),
         format_func=formatta_label_da_chiave_settimana,
         key="sel_sett_educatrice_storico",
     )
@@ -2251,10 +2422,14 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
             "Nessun cane è attualmente impostato come **🔒 Cane chiuso** o **👥 Cani con gruppo dedicato** nella scheda Cani."
         )
     else:
+        if "jump_ed_cane" in st.session_state:
+            cane_jump = st.session_state.pop("jump_ed_cane")
+            if cane_jump in cani_speciali:
+                st.session_state["pills_filtro_cani_educatrice"] = [cane_jump]
+
         cani_da_mostrare = st.pills(
             "🐾 Seleziona i cani da visualizzare / pianificare:",
             options=cani_speciali,
-            default=[],
             selection_mode="multi",
             key="pills_filtro_cani_educatrice",
         )
@@ -2320,7 +2495,6 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
 
                     nuove_assegnazioni_cane = {}
 
-                    # Layout verticale a card per giorno: ampio, leggibile e comodo su smartphone
                     for giorno_d in giorni_7:
                         with st.container(border=True):
                             st.markdown(f"### 📅 {giorno_d}")
