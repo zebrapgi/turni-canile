@@ -399,7 +399,6 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
         t_id = str(t.get("id", ""))
         vol_nome = str(t.get("volontario", ""))
 
-        # Escludi LPU
         if t_id.startswith("lpu_") or "(LPU)" in vol_nome:
             continue
 
@@ -407,7 +406,6 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
         if s_chiave not in (chiave_corr, chiave_pros):
             continue
 
-        # Calcola la data effettiva del turno
         try:
             anno_str, sett_str = s_chiave.split("-W")
             lunedi_rif = datetime.fromisocalendar(int(anno_str), int(sett_str), 1).date()
@@ -416,7 +414,6 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
         except Exception:
             continue
 
-        # Applica solo ai turni dalla data di entrata del nuovo cane in poi
         if data_turno < data_entrata_date:
             continue
 
@@ -424,7 +421,6 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
         if not cani_attuali_turno or nome_nuovo_cane in cani_attuali_turno:
             continue
 
-        # Verifica abilitazione del volontario per il nuovo cane
         permessi_vol = ottieni_permessi_volontario(vol_nome)
         cani_chiusi_ab = [c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])]
         cani_gruppo_ab = [c.strip().lower() for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])]
@@ -434,7 +430,6 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
         if is_gruppo_nuovo and nuovo_cane_lower not in cani_gruppo_ab:
             continue
 
-        # Verifica che il volontario non avesse deselezionato cani a cui era abilitato
         cani_attesi_prima = set()
         for c_old in lista_cani_precedente:
             det_old = st.session_state.cani_dettagli.get(c_old, {})
@@ -458,7 +453,6 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
                 cani_attesi_prima.add(c_old)
 
         if not cani_attesi_prima.issubset(set(cani_attuali_turno)):
-            # Il volontario aveva deselezionato almeno un cane abilitato: non aggiungiamo il nuovo cane
             continue
 
         cani_attuali_turno.append(nome_nuovo_cane)
@@ -466,6 +460,80 @@ def propaga_nuovo_cane_ai_turni_futuri(nome_nuovo_cane, dettagli_nuovo_cane, lis
         t_da_salvare["cani_fatti"] = cani_attuali_turno
         db.collection("turni").document(t_id).set(t_da_salvare)
         turni_aggiornati_count += 1
+
+    if turni_aggiornati_count > 0:
+        st.cache_data.clear()
+
+    return turni_aggiornati_count
+
+def sincronizza_tutti_i_cani_ai_turni_futuri():
+    """
+    Allinea retroattivamente tutti i cani già presenti in st.session_state.cani
+    ai turni futuri (da data_entrata del singolo cane in poi), mantenendo il
+    rispetto delle abilitazioni.
+    """
+    giorni_lista = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    turni_esistenti = carica_turni_normalizzati()
+    turni_aggiornati_count = 0
+
+    for t in turni_esistenti:
+        t_id = str(t.get("id", ""))
+        vol_nome = str(t.get("volontario", ""))
+
+        if t_id.startswith("lpu_") or "(LPU)" in vol_nome:
+            continue
+
+        s_chiave = t.get("settimana_chiave", "")
+        if s_chiave not in (chiave_corr, chiave_pros):
+            continue
+
+        try:
+            anno_str, sett_str = s_chiave.split("-W")
+            lunedi_rif = datetime.fromisocalendar(int(anno_str), int(sett_str), 1).date()
+            idx_giorno = giorni_lista.index(t.get("giorno", ""))
+            data_turno = lunedi_rif + timedelta(days=idx_giorno)
+        except Exception:
+            continue
+
+        cani_attuali_turno = list(t.get("cani_fatti", []))
+        if not cani_attuali_turno:
+            continue
+
+        permessi_vol = ottieni_permessi_volontario(vol_nome)
+        cani_chiusi_ab = [c.strip().lower() for c in permessi_vol.get("cani_chiusi_abilitati", [])]
+        cani_gruppo_ab = [c.strip().lower() for c in permessi_vol.get("cani_gruppo_dedicato_abilitati", [])]
+
+        cani_da_aggiungere = []
+        for cane in st.session_state.cani:
+            if cane in cani_attuali_turno:
+                continue
+
+            det_c = st.session_state.cani_dettagli.get(cane, {})
+            try:
+                d_ent_c = datetime.strptime(det_c.get("data_entrata", "01/01/2000"), "%d/%m/%Y").date()
+            except Exception:
+                d_ent_c = datetime(2000, 1, 1).date()
+
+            if data_turno < d_ent_c:
+                continue
+
+            cane_low = cane.strip().lower()
+            is_chiuso = det_c.get("cane_chiuso", False)
+            is_gruppo = det_c.get("gruppo_dedicato", False)
+
+            if is_chiuso and cane_low not in cani_chiusi_ab:
+                continue
+            if is_gruppo and cane_low not in cani_gruppo_ab:
+                continue
+
+            cani_da_aggiungere.append(cane)
+
+        if cani_da_aggiungere:
+            cani_attuali_turno.extend(cani_da_aggiungere)
+            t_da_salvare = dict(t)
+            t_da_salvare["cani_fatti"] = cani_attuali_turno
+            db.collection("turni").document(t_id).set(t_da_salvare)
+            turni_aggiornati_count += 1
 
     if turni_aggiornati_count > 0:
         st.cache_data.clear()
@@ -1614,8 +1682,18 @@ elif menu == "🐶 Cani":
                 st.warning("Questo cane è già presente nella lista.")
 
     if st.session_state.is_admin:
-        if st.button("➕ Aggiungi Nuovo Cane", type="primary"):
-            modale_aggiungi_cane()
+        col_btn_c1, col_btn_c2 = st.columns(2)
+        with col_btn_c1:
+            if st.button("➕ Aggiungi Nuovo Cane", type="primary", use_container_width=True):
+                modale_aggiungi_cane()
+        with col_btn_c2:
+            if st.button("🔄 Sincronizza Cani nei Turni Futuri", use_container_width=True):
+                n_agg = sincronizza_tutti_i_cani_ai_turni_futuri()
+                if n_agg > 0:
+                    st.success(f"Aggiornati {n_agg} turni con i cani mancanti!")
+                    st.rerun()
+                else:
+                    st.info("Nessun turno da aggiornare (controlla le date di entrata e le abilitazioni dei cani).")
 
     st.markdown("### Elenco Ospiti in Canile")
     if not st.session_state.cani:
