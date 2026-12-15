@@ -2143,10 +2143,15 @@ elif menu == "👀 Panoramica":
                                 else {}
                             )
                             slot_c = ass_c.get(f"{giorno}_{fascia_nome}", {})
-                            _, att_c, _ = parsa_slot_educatrice(slot_c)
-                            emoji_att = ATTIVITA_EDUCATRICE_MAP.get(
-                                att_c, ATTIVITA_EDUCATRICE_MAP["— Nessuna specifica —"]
-                            )["emoji"]
+                            persone_c, att_c, att_lib_c = parsa_slot_educatrice(slot_c)
+                            emoji_att, testo_att = descrivi_attivita_slot(
+                                att_c, att_lib_c
+                            )
+
+                            # Compare come link solo se sono state assegnate attività o aggiunte persone;
+                            # altrimenti resta identico a tutti gli altri cani non speciali
+                            if not persone_c and not testo_att:
+                                return nome_cane_item
 
                             etichetta = (
                                 f"{nome_cane_item} {emoji_att}".strip()
@@ -2159,7 +2164,11 @@ elif menu == "👀 Panoramica":
                                 f"&ed_g={quote(giorno)}"
                                 f"&ed_f={quote(fascia_nome)}"
                             )
-                            return f"[{etichetta}]({url_q})"
+                            return (
+                                f'<a href="{url_q}" target="_self" '
+                                f'style="text-decoration: underline; font-weight: 600; color: inherit;">'
+                                f"{etichetta}</a>"
+                            )
 
                         if not turni_fascia_ordinati:
                             st.caption("Nessun volontario registrato.")
@@ -2176,13 +2185,19 @@ elif menu == "👀 Panoramica":
                                     )
                                     dettaglio_mostra = f"🐾 [{cani_formattati}]"
                                 else:
-                                    dettaglio_mostra = "🧹 *Pulizie / LPU*"
+                                    dettaglio_mostra = "🧹 <i>Pulizie / LPU</i>"
 
                                 orario_mostra_str = formatta_orario_mostra(t)
-                                badge_cont_str = formatta_badge_continuato(t)
+                                badge_cont_str = (
+                                    " <code>🔄 continuato</code>"
+                                    if t.get("continuato_ruolo")
+                                    in ("mattina_prosegue", "pomeriggio_collegato")
+                                    else ""
+                                )
 
                                 st.markdown(
-                                    f"• **{t['volontario']}** ({orario_mostra_str}){badge_cont_str} {dettaglio_mostra}"
+                                    f"• <b>{t['volontario']}</b> ({orario_mostra_str}){badge_cont_str} {dettaglio_mostra}",
+                                    unsafe_allow_html=True,
                                 )
 
                                 nota_singolo = t.get("note", "")
