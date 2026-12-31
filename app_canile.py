@@ -2376,18 +2376,27 @@ elif menu == "👀 Panoramica":
             st.markdown("---")
 
 elif menu == "📓 Diario":
-    st.header("📓 Diario Uscite e Attività (Solo Admin)")
+    st.header("📓 Diario Personale per Cane (Solo Admin)")
 
     if not st.session_state.is_admin:
         st.warning("🔒 Sezione riservata esclusivamente agli amministratori.")
+    elif not st.session_state.cani:
+        st.info("Nessun cane presente nell'elenco.")
     else:
+        cane_diario_sel = st.selectbox(
+            "🐾 Scegli il cane di cui aprire il Diario:",
+            options=sorted(st.session_state.cani),
+            key="diario_cane_singolo_sel",
+        )
+
+        st.markdown(f"### 📘 Diario di **{cane_diario_sel}**")
         st.caption(
             "Legenda: **B** = Boschivo • **R** = Rurale • **C** = Cittadino | "
             "**S/T/R** = Seduto, Terra, Resta | **\\*** = solo dopo attività in turni precedenti"
         )
 
         tab_compila, tab_registro = st.tabs(
-            ["➕ Compila Diario Turno", "📋 Registro & Storico"]
+            ["➕ Compila Giornata", f"📋 Storico di {cane_diario_sel}"]
         )
 
         CONTESTO_OPZIONI = ["B (Boschivo)", "R (Rurale)", "C (Cittadino)"]
@@ -2401,157 +2410,223 @@ elif menu == "📓 Diario":
             "Gioco",
             "Rich. Auto*",
         ]
+        giorni_7_diario = [
+            "Lunedì",
+            "Martedì",
+            "Mercoledì",
+            "Giovedì",
+            "Venerdì",
+            "Sabato",
+            "Domenica",
+        ]
 
         with tab_compila:
-            col_d1, col_d2, col_d3 = st.columns([1.2, 1.8, 1.2])
-            with col_d1:
-                data_diario = st.date_input(
-                    "Data:",
-                    value=datetime.now(tz_italia).date(),
-                    format="DD/MM/YYYY",
-                    key="diario_data_sel",
-                )
-            with col_d2:
-                lista_vol_diario = get_lista_volontari()
-                operatore_scelto = st.selectbox(
-                    "Operatore:",
-                    ["-- Seleziona --"] + lista_vol_diario + ["➕ Altro"],
-                    key="diario_operatore_sel",
-                )
-                if operatore_scelto == "➕ Altro":
-                    operatore_finale = st.text_input(
-                        "Nome operatore:", key="diario_operatore_libero"
-                    ).strip()
-                elif operatore_scelto == "-- Seleziona --":
-                    operatore_finale = ""
-                else:
-                    operatore_finale = operatore_scelto
-            with col_d3:
-                fascia_diario = st.selectbox(
-                    "Fascia:", ["Mattina", "Pomeriggio"], key="diario_fascia_sel"
-                )
-
-            cani_selezionati_diario = st.pills(
-                "🐾 Seleziona i cani fatti in questo turno:",
-                options=st.session_state.cani,
-                selection_mode="multi",
-                key="diario_cani_pills",
+            data_diario = st.date_input(
+                "📅 Seleziona la data:",
+                value=datetime.now(tz_italia).date(),
+                format="DD/MM/YYYY",
+                key="diario_data_sel",
             )
 
-            if not cani_selezionati_diario:
-                st.info("Seleziona almeno un cane per compilare la scheda del turno.")
-            else:
-                with st.form("form_salva_diario_turno"):
-                    schede_da_salvare = {}
-                    for cane_d in cani_selezionati_diario:
-                        with st.container(border=True):
-                            st.markdown(f"### 🐾 {cane_d}")
+            anno_d, sett_d, _ = data_diario.isocalendar()
+            sett_chiave_d = f"{anno_d}-W{sett_d:02d}"
+            giorno_nome_d = giorni_7_diario[data_diario.weekday()]
+            data_str_d = data_diario.strftime("%d/%m/%Y")
+            data_iso_d = data_diario.strftime("%Y-%m-%d")
 
-                            c_ctx, c_picchi = st.columns([2, 1])
-                            with c_ctx:
-                                contesti_scelti = st.pills(
-                                    "Contesto (B / R / C):",
-                                    options=CONTESTO_OPZIONI,
-                                    selection_mode="multi",
-                                    key=f"diario_ctx_{cane_d}",
-                                )
-                            with c_picchi:
-                                picchi_emotivi = st.radio(
-                                    "Picchi emotivi?",
-                                    options=["No", "Sì"],
-                                    horizontal=True,
-                                    key=f"diario_picchi_{cane_d}",
-                                )
+            st.caption(f"Turno di **{giorno_nome_d} {data_str_d}** (settimana `{sett_chiave_d}`)")
 
-                            attivita_scelte = st.pills(
-                                "Attività svolte nel turno:",
-                                options=ATTIVITA_OPZIONI,
-                                selection_mode="multi",
-                                key=f"diario_att_{cane_d}",
+            tutti_turni_diario = carica_turni_normalizzati()
+
+            def ottieni_volontari_in_turno(fascia_nome):
+                persone = []
+                for t in tutti_turni_diario:
+                    if (
+                        t.get("settimana_chiave", t.get("settimana")) == sett_chiave_d
+                        and t.get("giorno") == giorno_nome_d
+                        and t.get("fascia") == fascia_nome
+                    ):
+                        v = str(t.get("volontario", "")).strip()
+                        if v and "(LPU)" not in v and v not in persone:
+                            persone.append(v)
+                return sorted(persone)
+
+            diario_db = st.session_state.diario_attivita
+            if not isinstance(diario_db, dict):
+                diario_db = {}
+
+            col_dm, col_dp = st.columns(2)
+
+            for fascia_nome, col_f in [("Mattina", col_dm), ("Pomeriggio", col_dp)]:
+                icona_f = "🌅" if fascia_nome == "Mattina" else "🌇"
+                vol_in_turno = ottieni_volontari_in_turno(fascia_nome)
+                doc_id_fascia = f"{cane_diario_sel}__{data_iso_d}__{fascia_nome}"
+                esistente = diario_db.get(doc_id_fascia, {}) if isinstance(diario_db, dict) else {}
+
+                with col_f:
+                    with st.container(border=True):
+                        st.markdown(f"### {icona_f} {fascia_nome}")
+
+                        if not vol_in_turno:
+                            st.info(
+                                f"Nessun volontario registrato in turno per {giorno_nome_d} ({fascia_nome})."
                             )
 
-                            note_brevi = st.text_area(
-                                "Note brevi (guinzaglio, cani, relax):",
-                                placeholder="Es. buon relax dopo uscita, incrociato un cane al guinzaglio...",
-                                height=70,
-                                key=f"diario_note_{cane_d}",
+                        opzioni_op = list(vol_in_turno)
+                        default_ops = [
+                            p
+                            for p in esistente.get("operatori", [])
+                            if p in opzioni_op
+                        ]
+
+                        operatori_scelti = st.multiselect(
+                            "Operatori (solo tra chi è in turno, puoi sceglierne più di uno):",
+                            options=opzioni_op,
+                            default=default_ops,
+                            placeholder="Seleziona uno o più operatori in turno...",
+                            key=f"diario_ops_{doc_id_fascia}",
+                        )
+
+                        contesti_scelti = st.pills(
+                            "Contesto (B / R / C):",
+                            options=CONTESTO_OPZIONI,
+                            default=[
+                                c
+                                for c in esistente.get("contesto", [])
+                                if c in CONTESTO_OPZIONI
+                            ],
+                            selection_mode="multi",
+                            key=f"diario_ctx_{doc_id_fascia}",
+                        )
+
+                        attivita_scelte = st.pills(
+                            "Attività svolte nel turno:",
+                            options=ATTIVITA_OPZIONI,
+                            default=[
+                                a
+                                for a in esistente.get("attivita", [])
+                                if a in ATTIVITA_OPZIONI
+                            ],
+                            selection_mode="multi",
+                            key=f"diario_att_{doc_id_fascia}",
+                        )
+
+                        picchi_default_idx = (
+                            1 if esistente.get("picchi_emotivi") == "Sì" else 0
+                        )
+                        picchi_emotivi = st.radio(
+                            "Picchi emotivi?",
+                            options=["No", "Sì"],
+                            index=picchi_default_idx,
+                            horizontal=True,
+                            key=f"diario_picchi_{doc_id_fascia}",
+                        )
+
+                        spiegazione_picchi = ""
+                        if picchi_emotivi == "Sì":
+                            spiegazione_picchi = st.text_area(
+                                "Spiegazione picchi emotivi (trigger, durata, come è rientrato):",
+                                value=esistente.get("spiegazione_picchi", ""),
+                                placeholder="Es. forte reattività al passaggio di un altro cane vicino al cancello...",
+                                height=75,
+                                key=f"diario_picchi_txt_{doc_id_fascia}",
                             )
 
-                            schede_da_salvare[cane_d] = {
-                                "contesto": contesti_scelti or [],
-                                "attivita": attivita_scelte or [],
-                                "picchi_emotivi": picchi_emotivi,
-                                "note_brevi": note_brevi.strip(),
-                            }
+                        note_brevi = st.text_area(
+                            "Note brevi (guinzaglio, cani, relax):",
+                            value=esistente.get("note_brevi", ""),
+                            placeholder="Es. buon relax dopo uscita, guinzaglio morbido...",
+                            height=70,
+                            key=f"diario_note_{doc_id_fascia}",
+                        )
 
-                    if st.form_submit_button("💾 Salva nel Diario", type="primary"):
-                        if not operatore_finale:
-                            st.error(
-                                "⚠️ Inserisci o seleziona il nome dell'operatore."
-                            )
-                        else:
-                            data_str = data_diario.strftime("%d/%m/%Y")
-                            for cane_d, dati_d in schede_da_salvare.items():
-                                ts_id = (
-                                    f"{data_diario.strftime('%Y%m%d')}_{cane_d}_"
-                                    f"{int(datetime.now().timestamp() * 1000)}"
+                        if st.button(
+                            f"💾 Salva {fascia_nome}",
+                            type="primary",
+                            use_container_width=True,
+                            key=f"btn_salva_diario_{doc_id_fascia}",
+                        ):
+                            if not operatori_scelti:
+                                st.error(
+                                    "⚠️ Seleziona almeno un operatore in turno per salvare."
                                 )
+                            elif (
+                                picchi_emotivi == "Sì"
+                                and not spiegazione_picchi.strip()
+                            ):
+                                st.error(
+                                    "⚠️ Hai indicato picchi emotivi: inserisci una breve spiegazione prima di salvare."
+                                )
+                            else:
                                 doc_record = {
-                                    "id": ts_id,
-                                    "data": data_str,
-                                    "data_iso": data_diario.strftime("%Y-%m-%d"),
-                                    "fascia": fascia_diario,
-                                    "operatore": operatore_finale,
-                                    "cane": cane_d,
-                                    "contesto": dati_d["contesto"],
-                                    "attivita": dati_d["attivita"],
-                                    "picchi_emotivi": dati_d["picchi_emotivi"],
-                                    "note_brevi": dati_d["note_brevi"],
+                                    "id": doc_id_fascia,
+                                    "cane": cane_diario_sel,
+                                    "data": data_str_d,
+                                    "data_iso": data_iso_d,
+                                    "giorno": giorno_nome_d,
+                                    "fascia": fascia_nome,
+                                    "operatori": operatori_scelti,
+                                    "operatore": ", ".join(operatori_scelti),
+                                    "contesto": contesti_scelti or [],
+                                    "attivita": attivita_scelte or [],
+                                    "picchi_emotivi": picchi_emotivi,
+                                    "spiegazione_picchi": (
+                                        spiegazione_picchi.strip()
+                                        if picchi_emotivi == "Sì"
+                                        else ""
+                                    ),
+                                    "note_brevi": note_brevi.strip(),
                                 }
-                                st.session_state.diario_attivita[ts_id] = doc_record
-                                salva_su_firestore(
-                                    "diario_attivita", ts_id, doc_record
+                                st.session_state.diario_attivita[doc_id_fascia] = (
+                                    doc_record
                                 )
-
-                            st.success(
-                                f"Salvate {len(schede_da_salvare)} schede nel Diario!"
-                            )
-                            st.rerun()
+                                salva_su_firestore(
+                                    "diario_attivita", doc_id_fascia, doc_record
+                                )
+                                st.success(
+                                    f"Salvato nel diario di {cane_diario_sel} ({fascia_nome})!"
+                                )
+                                st.rerun()
 
         with tab_registro:
             diario_db = st.session_state.diario_attivita
-            if not isinstance(diario_db, dict) or not diario_db:
-                st.info("Nessuna registrazione presente nel Diario.")
+            if not isinstance(diario_db, dict):
+                diario_db = {}
+
+            records = sorted(
+                [
+                    v
+                    for v in diario_db.values()
+                    if isinstance(v, dict) and v.get("cane") == cane_diario_sel
+                ],
+                key=lambda x: (
+                    x.get("data_iso", ""),
+                    1 if x.get("fascia") == "Pomeriggio" else 0,
+                ),
+                reverse=True,
+            )
+
+            if not records:
+                st.info(
+                    f"Nessuna registrazione ancora presente nel diario di **{cane_diario_sel}**."
+                )
             else:
-                records = sorted(
-                    [v for v in diario_db.values() if isinstance(v, dict)],
-                    key=lambda x: (x.get("data_iso", ""), x.get("id", "")),
-                    reverse=True,
-                )
-
-                filtro_cane_diario = st.selectbox(
-                    "Filtra per cane:",
-                    ["Tutti"]
-                    + sorted(
-                        list(set(r.get("cane", "") for r in records if r.get("cane")))
-                    ),
-                    key="diario_filtro_cane_reg",
-                )
-                if filtro_cane_diario != "Tutti":
-                    records = [
-                        r for r in records if r.get("cane") == filtro_cane_diario
-                    ]
-
                 righe_tabella = []
                 for r in records:
                     ctx_list = r.get("contesto", [])
                     att_list = r.get("attivita", [])
+                    ops_str = (
+                        ", ".join(r.get("operatori", []))
+                        if isinstance(r.get("operatori"), list)
+                        else r.get("operatore", "")
+                    )
+                    picchi_val = r.get("picchi_emotivi", "No")
+                    picchi_txt = r.get("spiegazione_picchi", "")
                     righe_tabella.append(
                         {
                             "DATA": r.get("data", ""),
                             "FASCIA": r.get("fascia", ""),
-                            "CANE": r.get("cane", ""),
-                            "OPERATORE": r.get("operatore", ""),
+                            "OPERATORI": ops_str,
                             "B": "X" if "B (Boschivo)" in ctx_list else "",
                             "R": "X" if "R (Rurale)" in ctx_list else "",
                             "C": "X" if "C (Cittadino)" in ctx_list else "",
@@ -2565,7 +2640,8 @@ elif menu == "📓 Diario":
                             "Prob. solv.": "X" if "Prob. solv." in att_list else "",
                             "Gioco": "X" if "Gioco" in att_list else "",
                             "Rich. Auto*": "X" if "Rich. Auto*" in att_list else "",
-                            "PICCHI": r.get("picchi_emotivi", "No"),
+                            "PICCHI": picchi_val,
+                            "SPIEGAZIONE PICCHI": picchi_txt,
                             "NOTE BREVI": r.get("note_brevi", ""),
                         }
                     )
@@ -2573,12 +2649,17 @@ elif menu == "📓 Diario":
                 df_diario = pd.DataFrame(righe_tabella)
                 st.dataframe(df_diario, use_container_width=True, hide_index=True)
 
-                with st.expander("🗑️ Elimina una riga (Admin)"):
+                with st.expander(f"🗑️ Elimina una riga dal diario di {cane_diario_sel}"):
                     for r in records[:20]:
                         c1, c2 = st.columns([4, 1])
+                        ops_str = (
+                            ", ".join(r.get("operatori", []))
+                            if isinstance(r.get("operatori"), list)
+                            else r.get("operatore", "")
+                        )
                         with c1:
                             st.write(
-                                f"**{r.get('data')}** ({r.get('fascia')}) — **{r.get('cane')}** | {r.get('operatore')}"
+                                f"**{r.get('data')}** ({r.get('fascia')}) — {ops_str}"
                             )
                         with c2:
                             if st.button("Elimina", key=f"del_diario_{r['id']}"):
