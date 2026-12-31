@@ -64,7 +64,7 @@ def carica_da_firestore_cached(collezione_nome):
             "cani_archivio",
             "note_turni",
             "pianificazione_educatrice",
-            "cindy_pianificazione",
+            "diario_attivita",
         ):
             return data if data else {}
         elif collezione_nome == "turni" or collezione_nome == "turni_lpu":
@@ -202,10 +202,10 @@ if "pianificazione_educatrice" not in st.session_state:
         res_pian if isinstance(res_pian, dict) else {}
     )
 
-if "cindy_pianificazione" not in st.session_state:
-    res_cindy = carica_da_firestore_live("cindy_pianificazione", {})
-    st.session_state.cindy_pianificazione = (
-        res_cindy if isinstance(res_cindy, dict) else {}
+if "diario_attivita" not in st.session_state:
+    res_diario = carica_da_firestore_live("diario_attivita", {})
+    st.session_state.diario_attivita = (
+        res_diario if isinstance(res_diario, dict) else {}
     )
 
 if "is_admin" not in st.session_state:
@@ -746,8 +746,8 @@ with st.sidebar:
 
     if st.button("🔄 Aggiorna Dati da Firebase"):
         st.cache_data.clear()
-        st.session_state.cindy_pianificazione = carica_da_firestore_live(
-            "cindy_pianificazione", {}
+        st.session_state.diario_attivita = carica_da_firestore_live(
+            "diario_attivita", {}
         )
         st.session_state.pianificazione_educatrice = carica_da_firestore_live(
             "pianificazione_educatrice", {}
@@ -861,7 +861,7 @@ with st.sidebar:
                 st.session_state.is_admin = False
                 if st.session_state.get("menu_nav_corrente") in (
                     "🎓 Cani Chiusi / Gruppo",
-                    "🐕 Cindy (Admin)",
+                    "📓 Diario",
                 ):
                     st.session_state["menu_nav_corrente"] = "📅 Inserisci"
                 st.rerun()
@@ -923,7 +923,7 @@ if st.session_state.is_admin:
         "📅 Inserisci",
         "👀 Panoramica",
         "🎓 Cani Chiusi / Gruppo",
-        "🐕 Cindy (Admin)",
+        "📓 Diario",
         "🐶 Cani",
         "📊 Statistiche",
         "📚 Archivio",
@@ -2375,154 +2375,216 @@ elif menu == "👀 Panoramica":
 
             st.markdown("---")
 
-elif menu == "🐕 Cindy (Admin)":
-    st.header("🐕 Pianificazione Dedicata Cindy (Solo Admin)")
+elif menu == "📓 Diario":
+    st.header("📓 Diario Uscite e Attività (Solo Admin)")
 
     if not st.session_state.is_admin:
-        st.warning("🔒 Sezione riservata agli amministratori.")
+        st.warning("🔒 Sezione riservata esclusivamente agli amministratori.")
     else:
-        tutti_turni_cindy = carica_turni_normalizzati()
-        cindy_db = st.session_state.cindy_pianificazione
-        if not isinstance(cindy_db, dict):
-            cindy_db = {}
-
-        chiavi_sett_cindy = {chiave_corr}
-        if is_weekend_o_venerdi_sera:
-            chiavi_sett_cindy.add(chiave_pros)
-        for t_w in tutti_turni_cindy:
-            cw = t_w.get("settimana_chiave", "")
-            if cw and "-W" in cw:
-                chiavi_sett_cindy.add(cw)
-        for doc_id_c, doc_val in cindy_db.items():
-            if isinstance(doc_val, dict) and doc_val.get("settimana_chiave"):
-                chiavi_sett_cindy.add(doc_val["settimana_chiave"])
-
-        ordinata_cindy = []
-        if chiave_pros in chiavi_sett_cindy:
-            ordinata_cindy.append(chiave_pros)
-        ordinata_cindy.append(chiave_corr)
-        ordinata_cindy.extend(
-            sorted(
-                [k for k in chiavi_sett_cindy if k not in (chiave_corr, chiave_pros)],
-                reverse=True,
-            )
+        st.caption(
+            "Legenda: **B** = Boschivo • **R** = Rurale • **C** = Cittadino | "
+            "**S/T/R** = Seduto, Terra, Resta | **\\*** = solo dopo attività in turni precedenti"
         )
 
-        sett_cindy_chiave = st.selectbox(
-            "📅 Settimana di riferimento:",
-            options=ordinata_cindy,
-            format_func=formatta_label_da_chiave_settimana,
-            key="sel_sett_cindy_admin",
+        tab_compila, tab_registro = st.tabs(
+            ["➕ Compila Diario Turno", "📋 Registro & Storico"]
         )
 
-        doc_cindy_id = f"{sett_cindy_chiave}_Cindy"
-        dati_cindy = cindy_db.get(doc_cindy_id, {})
-        assegnazioni_cindy = (
-            dati_cindy.get("assegnazioni", {}) if isinstance(dati_cindy, dict) else {}
-        )
-
-        turni_sett_cindy = [
-            t
-            for t in tutti_turni_cindy
-            if t.get("settimana_chiave", t.get("settimana")) == sett_cindy_chiave
+        CONTESTO_OPZIONI = ["B (Boschivo)", "R (Rurale)", "C (Cittadino)"]
+        ATTIVITA_OPZIONI = [
+            "Pass.",
+            "Mastic. (relax)",
+            "Sgambo",
+            "S/T/R",
+            "Ric. olfatt.",
+            "Prob. solv.",
+            "Gioco",
+            "Rich. Auto*",
         ]
 
-        giorni_7 = [
-            "Lunedì",
-            "Martedì",
-            "Mercoledì",
-            "Giovedì",
-            "Venerdì",
-            "Sabato",
-            "Domenica",
-        ]
-        fasce_2 = ["Mattina", "Pomeriggio"]
-        opzioni_attivita_cindy = list(ATTIVITA_EDUCATRICE_MAP.keys())
+        with tab_compila:
+            col_d1, col_d2, col_d3 = st.columns([1.2, 1.8, 1.2])
+            with col_d1:
+                data_diario = st.date_input(
+                    "Data:",
+                    value=datetime.now(tz_italia).date(),
+                    format="DD/MM/YYYY",
+                    key="diario_data_sel",
+                )
+            with col_d2:
+                lista_vol_diario = get_lista_volontari()
+                operatore_scelto = st.selectbox(
+                    "Operatore:",
+                    ["-- Seleziona --"] + lista_vol_diario + ["➕ Altro"],
+                    key="diario_operatore_sel",
+                )
+                if operatore_scelto == "➕ Altro":
+                    operatore_finale = st.text_input(
+                        "Nome operatore:", key="diario_operatore_libero"
+                    ).strip()
+                elif operatore_scelto == "-- Seleziona --":
+                    operatore_finale = ""
+                else:
+                    operatore_finale = operatore_scelto
+            with col_d3:
+                fascia_diario = st.selectbox(
+                    "Fascia:", ["Mattina", "Pomeriggio"], key="diario_fascia_sel"
+                )
 
-        with st.form(f"form_cindy_admin_{sett_cindy_chiave}"):
-            note_generali_cindy = st.text_area(
-                "📋 Protocollo / note generali per Cindy:",
-                value=dati_cindy.get("note_generali", ""),
-                height=85,
+            cani_selezionati_diario = st.pills(
+                "🐾 Seleziona i cani fatti in questo turno:",
+                options=st.session_state.cani,
+                selection_mode="multi",
+                key="diario_cani_pills",
             )
 
-            nuove_ass_cindy = {}
-            for g_c in giorni_7:
-                with st.container(border=True):
-                    st.markdown(f"### 📅 {g_c}")
-                    col_cm, col_cp = st.columns(2)
-                    cols_map = {"Mattina": col_cm, "Pomeriggio": col_cp}
+            if not cani_selezionati_diario:
+                st.info("Seleziona almeno un cane per compilare la scheda del turno.")
+            else:
+                with st.form("form_salva_diario_turno"):
+                    schede_da_salvare = {}
+                    for cane_d in cani_selezionati_diario:
+                        with st.container(border=True):
+                            st.markdown(f"### 🐾 {cane_d}")
 
-                    for f_c in fasce_2:
-                        slot_k = f"{g_c}_{f_c}"
-                        vol_in_turno = sorted(
-                            list(
-                                set(
-                                    str(t.get("volontario", "")).strip()
-                                    for t in turni_sett_cindy
-                                    if t.get("giorno") == g_c
-                                    and t.get("fascia") == f_c
-                                    and str(t.get("volontario", "")).strip()
-                                    and "(LPU)" not in str(t.get("volontario", ""))
+                            c_ctx, c_picchi = st.columns([2, 1])
+                            with c_ctx:
+                                contesti_scelti = st.pills(
+                                    "Contesto (B / R / C):",
+                                    options=CONTESTO_OPZIONI,
+                                    selection_mode="multi",
+                                    key=f"diario_ctx_{cane_d}",
                                 )
+                            with c_picchi:
+                                picchi_emotivi = st.radio(
+                                    "Picchi emotivi?",
+                                    options=["No", "Sì"],
+                                    horizontal=True,
+                                    key=f"diario_picchi_{cane_d}",
+                                )
+
+                            attivita_scelte = st.pills(
+                                "Attività svolte nel turno:",
+                                options=ATTIVITA_OPZIONI,
+                                selection_mode="multi",
+                                key=f"diario_att_{cane_d}",
                             )
-                        )
 
-                        val_salv = assegnazioni_cindy.get(slot_k, {})
-                        pers_att, att_att, att_lib_att = parsa_slot_educatrice(val_salv)
-
-                        opzioni_pers = list(vol_in_turno)
-                        for p_s in pers_att:
-                            if p_s not in opzioni_pers:
-                                opzioni_pers.append(p_s)
-
-                        with cols_map[f_c]:
-                            icona_f = "🌅" if f_c == "Mattina" else "🌇"
-                            st.markdown(f"**{icona_f} {f_c}**")
-                            if vol_in_turno:
-                                st.caption(f"In turno: {', '.join(vol_in_turno)}")
-                            else:
-                                st.caption("Nessun volontario in turno")
-
-                            pers_scelte = st.multiselect(
-                                "Persone assegnate:",
-                                options=opzioni_pers,
-                                default=pers_att,
-                                key=f"cindy_pers_{sett_cindy_chiave}_{slot_k}",
+                            note_brevi = st.text_area(
+                                "Note brevi (guinzaglio, cani, relax):",
+                                placeholder="Es. buon relax dopo uscita, incrociato un cane al guinzaglio...",
+                                height=70,
+                                key=f"diario_note_{cane_d}",
                             )
-                            idx_att_c = opzioni_attivita_cindy.index(att_att)
-                            att_scelta = st.selectbox(
-                                "Attività / indicazione:",
-                                options=opzioni_attivita_cindy,
-                                index=idx_att_c,
-                                key=f"cindy_att_{sett_cindy_chiave}_{slot_k}",
-                            )
-                            att_lib_scelta = ""
-                            if att_scelta == "Altro (testo libero)":
-                                att_lib_scelta = st.text_input(
-                                    "Dettaglio attività:",
-                                    value=att_lib_att,
-                                    key=f"cindy_att_lib_{sett_cindy_chiave}_{slot_k}",
-                                ).strip()
 
-                            nuove_ass_cindy[slot_k] = {
-                                "volontari": pers_scelte,
-                                "attivita": att_scelta,
-                                "attivita_libera": att_lib_scelta,
+                            schede_da_salvare[cane_d] = {
+                                "contesto": contesti_scelti or [],
+                                "attivita": attivita_scelte or [],
+                                "picchi_emotivi": picchi_emotivi,
+                                "note_brevi": note_brevi.strip(),
                             }
 
-            if st.form_submit_button("💾 Salva Piano Cindy", type="primary"):
-                payload_cindy = {
-                    "id": doc_cindy_id,
-                    "settimana_chiave": sett_cindy_chiave,
-                    "cane": "Cindy",
-                    "note_generali": note_generali_cindy.strip(),
-                    "assegnazioni": nuove_ass_cindy,
-                }
-                st.session_state.cindy_pianificazione[doc_cindy_id] = payload_cindy
-                salva_su_firestore("cindy_pianificazione", doc_cindy_id, payload_cindy)
-                st.success("Piano di Cindy salvato su Firestore.")
-                st.rerun()
+                    if st.form_submit_button("💾 Salva nel Diario", type="primary"):
+                        if not operatore_finale:
+                            st.error(
+                                "⚠️ Inserisci o seleziona il nome dell'operatore."
+                            )
+                        else:
+                            data_str = data_diario.strftime("%d/%m/%Y")
+                            for cane_d, dati_d in schede_da_salvare.items():
+                                ts_id = (
+                                    f"{data_diario.strftime('%Y%m%d')}_{cane_d}_"
+                                    f"{int(datetime.now().timestamp() * 1000)}"
+                                )
+                                doc_record = {
+                                    "id": ts_id,
+                                    "data": data_str,
+                                    "data_iso": data_diario.strftime("%Y-%m-%d"),
+                                    "fascia": fascia_diario,
+                                    "operatore": operatore_finale,
+                                    "cane": cane_d,
+                                    "contesto": dati_d["contesto"],
+                                    "attivita": dati_d["attivita"],
+                                    "picchi_emotivi": dati_d["picchi_emotivi"],
+                                    "note_brevi": dati_d["note_brevi"],
+                                }
+                                st.session_state.diario_attivita[ts_id] = doc_record
+                                salva_su_firestore(
+                                    "diario_attivita", ts_id, doc_record
+                                )
+
+                            st.success(
+                                f"Salvate {len(schede_da_salvare)} schede nel Diario!"
+                            )
+                            st.rerun()
+
+        with tab_registro:
+            diario_db = st.session_state.diario_attivita
+            if not isinstance(diario_db, dict) or not diario_db:
+                st.info("Nessuna registrazione presente nel Diario.")
+            else:
+                records = sorted(
+                    [v for v in diario_db.values() if isinstance(v, dict)],
+                    key=lambda x: (x.get("data_iso", ""), x.get("id", "")),
+                    reverse=True,
+                )
+
+                filtro_cane_diario = st.selectbox(
+                    "Filtra per cane:",
+                    ["Tutti"]
+                    + sorted(
+                        list(set(r.get("cane", "") for r in records if r.get("cane")))
+                    ),
+                    key="diario_filtro_cane_reg",
+                )
+                if filtro_cane_diario != "Tutti":
+                    records = [
+                        r for r in records if r.get("cane") == filtro_cane_diario
+                    ]
+
+                righe_tabella = []
+                for r in records:
+                    ctx_list = r.get("contesto", [])
+                    att_list = r.get("attivita", [])
+                    righe_tabella.append(
+                        {
+                            "DATA": r.get("data", ""),
+                            "FASCIA": r.get("fascia", ""),
+                            "CANE": r.get("cane", ""),
+                            "OPERATORE": r.get("operatore", ""),
+                            "B": "X" if "B (Boschivo)" in ctx_list else "",
+                            "R": "X" if "R (Rurale)" in ctx_list else "",
+                            "C": "X" if "C (Cittadino)" in ctx_list else "",
+                            "Pass.": "X" if "Pass." in att_list else "",
+                            "Mastic. (relax)": (
+                                "X" if "Mastic. (relax)" in att_list else ""
+                            ),
+                            "Sgambo": "X" if "Sgambo" in att_list else "",
+                            "S/T/R": "X" if "S/T/R" in att_list else "",
+                            "Ric. olfatt.": "X" if "Ric. olfatt." in att_list else "",
+                            "Prob. solv.": "X" if "Prob. solv." in att_list else "",
+                            "Gioco": "X" if "Gioco" in att_list else "",
+                            "Rich. Auto*": "X" if "Rich. Auto*" in att_list else "",
+                            "PICCHI": r.get("picchi_emotivi", "No"),
+                            "NOTE BREVI": r.get("note_brevi", ""),
+                        }
+                    )
+
+                df_diario = pd.DataFrame(righe_tabella)
+                st.dataframe(df_diario, use_container_width=True, hide_index=True)
+
+                with st.expander("🗑️ Elimina una riga (Admin)"):
+                    for r in records[:20]:
+                        c1, c2 = st.columns([4, 1])
+                        with c1:
+                            st.write(
+                                f"**{r.get('data')}** ({r.get('fascia')}) — **{r.get('cane')}** | {r.get('operatore')}"
+                            )
+                        with c2:
+                            if st.button("Elimina", key=f"del_diario_{r['id']}"):
+                                del st.session_state.diario_attivita[r["id"]]
+                                elimina_da_firestore("diario_attivita", r["id"])
+                                st.rerun()
 
 elif menu == "🎓 Cani Chiusi / Gruppo":
     st.header("🎓 Pianificazione Cani Chiusi & Gruppo Dedicato")
