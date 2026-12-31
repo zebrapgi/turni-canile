@@ -64,13 +64,14 @@ def carica_da_firestore_cached(collezione_nome):
             "cani_archivio",
             "note_turni",
             "pianificazione_educatrice",
+            "cindy_pianificazione",
         ):
             return data if data else {}
         elif collezione_nome == "turni" or collezione_nome == "turni_lpu":
             lista = [doc.to_dict() for doc in docs]
             return lista if lista else []
         return {}
-    except Exception as e:
+    except Exception:
         return None
 
 
@@ -199,6 +200,12 @@ if "pianificazione_educatrice" not in st.session_state:
     res_pian = carica_da_firestore_live("pianificazione_educatrice", {})
     st.session_state.pianificazione_educatrice = (
         res_pian if isinstance(res_pian, dict) else {}
+    )
+
+if "cindy_pianificazione" not in st.session_state:
+    res_cindy = carica_da_firestore_live("cindy_pianificazione", {})
+    st.session_state.cindy_pianificazione = (
+        res_cindy if isinstance(res_cindy, dict) else {}
     )
 
 if "is_admin" not in st.session_state:
@@ -516,7 +523,7 @@ def calcola_eta(data_nascita_str):
 # --- FUNZIONE GESTIONE INTERVALLI E CHIAVI SETTIMANA (STABILE) ---
 def get_info_settimane():
     oggi = datetime.now(tz_italia)
-    giorni_da_lunedi = oggi.weekday()  # 0=Lunedì, 6=Domenica
+    giorni_da_lunedi = oggi.weekday()
     lunedi_corrente = oggi - timedelta(days=giorni_da_lunedi)
     lunedi_corrente = lunedi_corrente.replace(hour=0, minute=0, second=0, microsecond=0)
     domenica_corrente = lunedi_corrente + timedelta(days=6)
@@ -573,7 +580,6 @@ def formatta_label_da_chiave_settimana(chiave_w):
 def carica_turni_normalizzati():
     turni_grezzi = carica_da_firestore_live("turni", [])
     turni_normalizzati = []
-
     fmt = "%d/%m/%Y"
 
     for t in turni_grezzi:
@@ -740,6 +746,12 @@ with st.sidebar:
 
     if st.button("🔄 Aggiorna Dati da Firebase"):
         st.cache_data.clear()
+        st.session_state.cindy_pianificazione = carica_da_firestore_live(
+            "cindy_pianificazione", {}
+        )
+        st.session_state.pianificazione_educatrice = carica_da_firestore_live(
+            "pianificazione_educatrice", {}
+        )
         st.success("Dati aggiornati!")
         st.rerun()
 
@@ -820,7 +832,7 @@ with st.sidebar:
                 pwd_input = st.text_input("Password:", type="password", key="pwd_side")
                 btn_login = st.form_submit_button("Sblocca")
                 if btn_login:
-                    if pwd_input == ADMIN_PASSWORD_CORRETTA:
+                    if ADMIN_PASSWORD_CORRETTA and pwd_input == ADMIN_PASSWORD_CORRETTA:
                         st.session_state.is_admin = True
                         st.success("Sbloccato!")
                         st.rerun()
@@ -847,7 +859,10 @@ with st.sidebar:
 
             if st.button("🔒 Esci Admin", key="esci_admin_side"):
                 st.session_state.is_admin = False
-                if st.session_state.get("menu_nav_corrente") == "🎓 Cani Chiusi / Gruppo":
+                if st.session_state.get("menu_nav_corrente") in (
+                    "🎓 Cani Chiusi / Gruppo",
+                    "🐕 Cindy (Admin)",
+                ):
                     st.session_state["menu_nav_corrente"] = "📅 Inserisci"
                 st.rerun()
 
@@ -889,7 +904,7 @@ with st.container():
             )
             try:
                 d_ent_date = datetime.strptime(d_entrata_str, "%d/%m/%Y").date()
-            except:
+            except Exception:
                 d_ent_date = datetime(2000, 1, 1).date()
             if d_ent_date <= data_oggi_date:
                 cani_scoperti_oggi.append(c)
@@ -908,6 +923,7 @@ if st.session_state.is_admin:
         "📅 Inserisci",
         "👀 Panoramica",
         "🎓 Cani Chiusi / Gruppo",
+        "🐕 Cindy (Admin)",
         "🐶 Cani",
         "📊 Statistiche",
         "📚 Archivio",
@@ -1117,7 +1133,6 @@ if menu == "📅 Inserisci":
                         f"{ora_inizio.strftime('%H:%M')} - {ora_fine.strftime('%H:%M')}"
                     )
 
-        # --- CALCOLO DINAMICO ABILITAZIONI E PRESELEZIONE ROBUSTA ---
         permessi_vol_corrente = ottieni_permessi_volontario(volontario_finale)
         cani_chiusi_abilitati = [
             c.strip().lower()
@@ -1160,7 +1175,6 @@ if menu == "📅 Inserisci":
             key=pill_key_singolo,
         )
 
-        # --- CONTROLLO IN TEMPO REALE ABILITAZIONI ---
         cani_non_autorizzati_selezionati = []
         for c in cani_fatti:
             dettagli_c = st.session_state.cani_dettagli.get(c, {})
@@ -1222,7 +1236,6 @@ if menu == "📅 Inserisci":
                         st.cache_data.clear()
 
                     lista_turni = carica_turni_normalizzati()
-
                     volontario_normalizzato = volontario_finale.strip().lower()
                     doppione_trovato = any(
                         t.get("volontario", "").strip().lower()
@@ -1417,7 +1430,6 @@ if menu == "📅 Inserisci":
                 else:
                     orario_multiplo = f"{ora_inizio_m.strftime('%H:%M')} - {ora_fine_m.strftime('%H:%M')}"
 
-        # --- PRESELEZIONE ABILITAZIONI PER MULTIPLO (ROBUSTA) ---
         permessi_vol_corrente = ottieni_permessi_volontario(volontario_finale)
         cani_chiusi_abilitati = [
             c.strip().lower()
@@ -1460,7 +1472,6 @@ if menu == "📅 Inserisci":
             key=pill_key_multiplo,
         )
 
-        # --- CONTROLLO IN TEMPO REALE ABILITAZIONI (MULTIPLO) ---
         cani_non_autorizzati_multiplo = []
         for c in cani_fatti_multiplo:
             dettagli_c = st.session_state.cani_dettagli.get(c, {})
@@ -1799,6 +1810,15 @@ elif menu == "👀 Panoramica":
             key=f"dlg_nota_{t_id}",
         )
 
+        gruppo_cont_id = turno_da_modificare.get("gruppo_continuato_id", "")
+        sync_continuato = False
+        if gruppo_cont_id:
+            sync_continuato = st.checkbox(
+                "🔄 Sincronizza cani e note anche sulla fascia collegata (continuato)",
+                value=True,
+                key=f"dlg_sync_cont_{t_id}",
+            )
+
         if st.button(
             "Salva Modifiche Turno ✅",
             type="primary",
@@ -1831,16 +1851,29 @@ elif menu == "👀 Panoramica":
                     "cani_fatti": nuovi_cani,
                     "note": nuova_nota.strip(),
                 }
-                if turno_da_modificare.get("gruppo_continuato_id"):
-                    t_aggiornato["gruppo_continuato_id"] = turno_da_modificare[
-                        "gruppo_continuato_id"
-                    ]
+                if gruppo_cont_id:
+                    t_aggiornato["gruppo_continuato_id"] = gruppo_cont_id
                 if turno_da_modificare.get("continuato_ruolo"):
                     t_aggiornato["continuato_ruolo"] = turno_da_modificare[
                         "continuato_ruolo"
                     ]
 
                 salva_su_firestore("turni", t_id, t_aggiornato)
+
+                if gruppo_cont_id and sync_continuato:
+                    turni_collegati = [
+                        item
+                        for item in carica_turni_normalizzati()
+                        if item.get("gruppo_continuato_id") == gruppo_cont_id
+                        and item.get("id") != t_id
+                    ]
+                    for collegato in turni_collegati:
+                        col_agg = dict(collegato)
+                        col_agg["giorno"] = nuovo_giorno
+                        col_agg["cani_fatti"] = nuovi_cani
+                        col_agg["note"] = nuova_nota.strip()
+                        salva_su_firestore("turni", collegato["id"], col_agg)
+
                 st.toast("Turno modificato con successo!", icon="✅")
                 st.rerun()
 
@@ -1872,7 +1905,7 @@ elif menu == "👀 Panoramica":
         lunedi_settimana_vista = datetime.fromisocalendar(
             int(anno_s), int(sett_s), 1
         ).date()
-    except:
+    except Exception:
         lunedi_settimana_vista = info_sett["lunedi_corrente"].date()
 
     turni_filtrati = [
@@ -1899,15 +1932,6 @@ elif menu == "👀 Panoramica":
         st.info(f"🔍 Filtro attivo nella sidebar per il volontario: **{vol_scelto}**")
 
     giorni_settimana = [
-        "Lunedì",
-        "Martedì",
-        "Mercoledì",
-        "Giovedì",
-        "Venerdì",
-        "Sabato",
-        "Domenica",
-    ]
-    giorni_map_ita = [
         "Lunedì",
         "Martedì",
         "Mercoledì",
@@ -1985,18 +2009,16 @@ elif menu == "👀 Panoramica":
                                 d_ent_date = datetime.strptime(
                                     d_entrata_str, "%d/%m/%Y"
                                 ).date()
-                            except:
+                            except Exception:
                                 d_ent_date = datetime(2000, 1, 1).date()
                             if d_ent_date <= data_giorno_corrente:
                                 cani_che_non_escono.append(c)
 
-                    report_lines = []
-                    report_lines.append(
-                        f"REPORT GIORNALIERO CANILE - {giorno_oggi_str} ({adesso.strftime('%d/%m/%Y')})"
-                    )
-                    report_lines.append("=" * 50 + "\n")
-
-                    report_lines.append("1. CANI CHE ESCONO:")
+                    report_lines = [
+                        f"REPORT GIORNALIERO CANILE - {giorno_oggi_str} ({adesso.strftime('%d/%m/%Y')})",
+                        "=" * 50 + "\n",
+                        "1. CANI CHE ESCONO:",
+                    ]
                     if not cani_che_escono:
                         report_lines.append(
                             "   Nessun cane pianificato per l'uscita oggi."
@@ -2100,7 +2122,7 @@ elif menu == "👀 Panoramica":
                                 ora_inizio = datetime.strptime(
                                     parte_ora, "%H:%M"
                                 ).time()
-                            except:
+                            except Exception:
                                 ora_inizio = time(0, 0)
                             return (is_lpu, ora_inizio)
 
@@ -2117,7 +2139,7 @@ elif menu == "👀 Panoramica":
                                 d_ent_date = datetime.strptime(
                                     d_entrata_str, "%d/%m/%Y"
                                 ).date()
-                            except:
+                            except Exception:
                                 d_ent_date = datetime(2000, 1, 1).date()
                             if d_ent_date <= data_giorno_corrente:
                                 cani_validi_oggi.append(c)
@@ -2153,8 +2175,6 @@ elif menu == "👀 Panoramica":
                                 att_c, att_lib_c
                             )
 
-                            # Compare come link solo se sono state assegnate attività o aggiunte persone;
-                            # altrimenti resta identico a tutti gli altri cani non speciali
                             if not persone_c and not testo_att:
                                 return nome_cane_item
 
@@ -2355,6 +2375,155 @@ elif menu == "👀 Panoramica":
 
             st.markdown("---")
 
+elif menu == "🐕 Cindy (Admin)":
+    st.header("🐕 Pianificazione Dedicata Cindy (Solo Admin)")
+
+    if not st.session_state.is_admin:
+        st.warning("🔒 Sezione riservata agli amministratori.")
+    else:
+        tutti_turni_cindy = carica_turni_normalizzati()
+        cindy_db = st.session_state.cindy_pianificazione
+        if not isinstance(cindy_db, dict):
+            cindy_db = {}
+
+        chiavi_sett_cindy = {chiave_corr}
+        if is_weekend_o_venerdi_sera:
+            chiavi_sett_cindy.add(chiave_pros)
+        for t_w in tutti_turni_cindy:
+            cw = t_w.get("settimana_chiave", "")
+            if cw and "-W" in cw:
+                chiavi_sett_cindy.add(cw)
+        for doc_id_c, doc_val in cindy_db.items():
+            if isinstance(doc_val, dict) and doc_val.get("settimana_chiave"):
+                chiavi_sett_cindy.add(doc_val["settimana_chiave"])
+
+        ordinata_cindy = []
+        if chiave_pros in chiavi_sett_cindy:
+            ordinata_cindy.append(chiave_pros)
+        ordinata_cindy.append(chiave_corr)
+        ordinata_cindy.extend(
+            sorted(
+                [k for k in chiavi_sett_cindy if k not in (chiave_corr, chiave_pros)],
+                reverse=True,
+            )
+        )
+
+        sett_cindy_chiave = st.selectbox(
+            "📅 Settimana di riferimento:",
+            options=ordinata_cindy,
+            format_func=formatta_label_da_chiave_settimana,
+            key="sel_sett_cindy_admin",
+        )
+
+        doc_cindy_id = f"{sett_cindy_chiave}_Cindy"
+        dati_cindy = cindy_db.get(doc_cindy_id, {})
+        assegnazioni_cindy = (
+            dati_cindy.get("assegnazioni", {}) if isinstance(dati_cindy, dict) else {}
+        )
+
+        turni_sett_cindy = [
+            t
+            for t in tutti_turni_cindy
+            if t.get("settimana_chiave", t.get("settimana")) == sett_cindy_chiave
+        ]
+
+        giorni_7 = [
+            "Lunedì",
+            "Martedì",
+            "Mercoledì",
+            "Giovedì",
+            "Venerdì",
+            "Sabato",
+            "Domenica",
+        ]
+        fasce_2 = ["Mattina", "Pomeriggio"]
+        opzioni_attivita_cindy = list(ATTIVITA_EDUCATRICE_MAP.keys())
+
+        with st.form(f"form_cindy_admin_{sett_cindy_chiave}"):
+            note_generali_cindy = st.text_area(
+                "📋 Protocollo / note generali per Cindy:",
+                value=dati_cindy.get("note_generali", ""),
+                height=85,
+            )
+
+            nuove_ass_cindy = {}
+            for g_c in giorni_7:
+                with st.container(border=True):
+                    st.markdown(f"### 📅 {g_c}")
+                    col_cm, col_cp = st.columns(2)
+                    cols_map = {"Mattina": col_cm, "Pomeriggio": col_cp}
+
+                    for f_c in fasce_2:
+                        slot_k = f"{g_c}_{f_c}"
+                        vol_in_turno = sorted(
+                            list(
+                                set(
+                                    str(t.get("volontario", "")).strip()
+                                    for t in turni_sett_cindy
+                                    if t.get("giorno") == g_c
+                                    and t.get("fascia") == f_c
+                                    and str(t.get("volontario", "")).strip()
+                                    and "(LPU)" not in str(t.get("volontario", ""))
+                                )
+                            )
+                        )
+
+                        val_salv = assegnazioni_cindy.get(slot_k, {})
+                        pers_att, att_att, att_lib_att = parsa_slot_educatrice(val_salv)
+
+                        opzioni_pers = list(vol_in_turno)
+                        for p_s in pers_att:
+                            if p_s not in opzioni_pers:
+                                opzioni_pers.append(p_s)
+
+                        with cols_map[f_c]:
+                            icona_f = "🌅" if f_c == "Mattina" else "🌇"
+                            st.markdown(f"**{icona_f} {f_c}**")
+                            if vol_in_turno:
+                                st.caption(f"In turno: {', '.join(vol_in_turno)}")
+                            else:
+                                st.caption("Nessun volontario in turno")
+
+                            pers_scelte = st.multiselect(
+                                "Persone assegnate:",
+                                options=opzioni_pers,
+                                default=pers_att,
+                                key=f"cindy_pers_{sett_cindy_chiave}_{slot_k}",
+                            )
+                            idx_att_c = opzioni_attivita_cindy.index(att_att)
+                            att_scelta = st.selectbox(
+                                "Attività / indicazione:",
+                                options=opzioni_attivita_cindy,
+                                index=idx_att_c,
+                                key=f"cindy_att_{sett_cindy_chiave}_{slot_k}",
+                            )
+                            att_lib_scelta = ""
+                            if att_scelta == "Altro (testo libero)":
+                                att_lib_scelta = st.text_input(
+                                    "Dettaglio attività:",
+                                    value=att_lib_att,
+                                    key=f"cindy_att_lib_{sett_cindy_chiave}_{slot_k}",
+                                ).strip()
+
+                            nuove_ass_cindy[slot_k] = {
+                                "volontari": pers_scelte,
+                                "attivita": att_scelta,
+                                "attivita_libera": att_lib_scelta,
+                            }
+
+            if st.form_submit_button("💾 Salva Piano Cindy", type="primary"):
+                payload_cindy = {
+                    "id": doc_cindy_id,
+                    "settimana_chiave": sett_cindy_chiave,
+                    "cane": "Cindy",
+                    "note_generali": note_generali_cindy.strip(),
+                    "assegnazioni": nuove_ass_cindy,
+                }
+                st.session_state.cindy_pianificazione[doc_cindy_id] = payload_cindy
+                salva_su_firestore("cindy_pianificazione", doc_cindy_id, payload_cindy)
+                st.success("Piano di Cindy salvato su Firestore.")
+                st.rerun()
+
 elif menu == "🎓 Cani Chiusi / Gruppo":
     st.header("🎓 Pianificazione Cani Chiusi & Gruppo Dedicato")
 
@@ -2364,8 +2533,6 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
         st.markdown(
             "Seleziona uno o più cani qui sotto: puoi scegliere **0, 1 o più persone** tra i volontari abilitati in turno e indicare (se serve) un'attività predefinita o libera."
         )
-
-        puo_modificare_educatrice = True
 
         st.markdown(
             """
@@ -2412,7 +2579,6 @@ elif menu == "🎓 Cani Chiusi / Gruppo":
         lista_ordinata_chiavi_w.append(chiave_corr)
         lista_ordinata_chiavi_w.extend(altre_settimane)
 
-        # Gestione eventuale salto rapido dalla Panoramica
         if (
             "jump_ed_sett" in st.session_state
             and st.session_state["jump_ed_sett"] in lista_ordinata_chiavi_w
@@ -2727,7 +2893,7 @@ elif menu == "🐶 Cani":
 
                 try:
                     data_nascita_str = f"{giorno_n:02d}/{mese_n:02d}/{anno_n}"
-                except:
+                except Exception:
                     data_nascita_str = "01/01/2012"
 
                 dettagli_nuovi = {
@@ -2771,7 +2937,7 @@ elif menu == "🐶 Cani":
             )
             try:
                 return datetime.strptime(d, "%d/%m/%Y")
-            except:
+            except Exception:
                 return datetime(2000, 1, 1)
 
         cani_ordinati_per_entrata = sorted(
@@ -2841,6 +3007,8 @@ elif menu == "🐶 Cani":
                                         "eta_al_momento": eta_calcolata,
                                         "data_entrata": entrata_str,
                                         "data_uscita": data_uscita.strftime("%d/%m/%Y"),
+                                        "cane_chiuso": is_chiuso,
+                                        "gruppo_dedicato": is_grup_ded,
                                         "note": note_adozione,
                                     }
                                     st.session_state.cani_archivio[dog] = dati_archivio
@@ -2894,7 +3062,7 @@ elif menu == "🐶 Cani":
                         def_g = int(parti_data[0])
                         def_m = int(parti_data[1])
                         def_a = int(parti_data[2])
-                    except:
+                    except Exception:
                         def_g, def_m, def_a = 1, 1, 2012
 
                     st.markdown("**Data di nascita:**")
@@ -2942,7 +3110,7 @@ elif menu == "🐶 Cani":
 
                     try:
                         val_ent = datetime.strptime(entrata_str, "%d/%m/%Y").date()
-                    except:
+                    except Exception:
                         val_ent = datetime.now().date()
                     m_entrata = st.date_input(
                         "Data di entrata in canile:",
@@ -3167,6 +3335,8 @@ elif menu == "🏡 Archivio Cani Adottati":
                                 "data_nascita": s_nas,
                                 "taglia": s_taglia,
                                 "data_entrata": s_ent,
+                                "cane_chiuso": info_c.get("cane_chiuso", False),
+                                "gruppo_dedicato": info_c.get("gruppo_dedicato", False),
                             }
                             st.session_state.cani_dettagli[
                                 nome_c
@@ -3340,7 +3510,7 @@ elif menu in ["📚 Archivio", "📚 Archivio Settimane"]:
 
                     if data_inizio <= data_turno <= data_fine:
                         turni_storico.append((data_turno, t))
-                except:
+                except Exception:
                     continue
 
             if not turni_storico:
